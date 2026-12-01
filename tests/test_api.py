@@ -104,7 +104,7 @@ def test_chat_returns_503_without_llm_key(settings):
 
         response = client.post("/api/chat", json={"question": "你好"})
         assert response.status_code == 503
-        assert "LLM_API_KEY" in response.json()["detail"]
+        assert "模型设置" in response.json()["detail"]
 
 
 def test_chat_endpoint_with_fake_llm(settings, sample_zip, fake_llm):
@@ -134,6 +134,30 @@ def test_chat_endpoint_with_fake_llm(settings, sample_zip, fake_llm):
 
         turns = client.get(f"/api/sessions/{data['session_id']}/turns").json()
         assert turns["count"] == 2
+
+
+def test_pages_and_static_assets(settings):
+    app = create_app(settings)
+    with TestClient(app) as client:
+        home = client.get("/")
+        assert home.status_code == 200
+        assert 'id="chatForm"' in home.text
+        assert 'id="uploadBtn"' not in home.text  # 导入已拆到独立页面
+        assert 'href="/import"' in home.text
+
+        import_page = client.get("/import")
+        assert import_page.status_code == 200
+        assert 'id="uploadBtn"' in import_page.text
+        assert 'id="jobs"' in import_page.text
+        assert 'href="/import" class="active"' in import_page.text
+
+        css = client.get("/static/style.css")
+        assert css.status_code == 200
+        assert ".topnav" in css.text
+
+        js = client.get("/static/common.js")
+        assert js.status_code == 200
+        assert "refreshStats" in js.text
 
 
 def test_cache_build_chat_hit_and_feedback(settings, sample_zip, fake_llm):

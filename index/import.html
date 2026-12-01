@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DiaRAG · 导入数据</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <nav class="topnav">
+    <a class="brand" href="/">Dia<span>RAG</span></a>
+    <div class="navlinks">
+      <a href="/">知识库问答</a>
+      <a href="/import" class="active">导入数据</a>
+    </div>
+    <div class="nav-actions">
+      <span class="badge" id="embedder">embedding: …</span>
+    </div>
+  </nav>
+
+  <main class="wrap wrap-narrow">
+    <div class="page-head">
+      <h1>导入聊天记录</h1>
+      <p class="hint">支持 ChatGPT 导出（旧版 conversations.json / 新版 conversations-*.json 分片）和 Grok 导出（prod-grok-backend.json）。会自动识别来源；重复导入会跳过未变化的会话。</p>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <section class="panel">
+      <h2>上传导出文件</h2>
+      <p class="hint">选择或拖入 .zip / .json。导入在后台进行，离开页面不会中断，回到本页会继续显示进度。</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".zip,.json" />
+        <div id="dropText">点击选择，或把 <strong>.zip</strong> 拖到这里</div>
+      </label>
+      <div class="row">
+        <button id="uploadBtn" disabled>开始导入</button>
+        <span class="status" id="importStatus"></span>
+      </div>
+      <p class="hint" style="margin: 14px 0 0;">大文件（例如几百 MB 的 Grok 导出）主要耗时在向量化，可能持续几十分钟；任务会在后台继续，可随时切回问答页。</p>
+    </section>
+
+    <section class="panel">
+      <h2>最近导入任务</h2>
+      <p class="hint">显示最近 10 个任务。状态为「处理中」的任务会自动刷新进度。</p>
+      <div class="jobs" id="jobs">
+        <div class="empty">还没有导入任务。</div>
+      </div>
+    </section>
+
+    <footer>DiaRAG · 本地优先 · 数据保存在你自己的 SQLite 里</footer>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script>
+    let selectedFile = null;
+    let lastJobsRefresh = 0;
+
+    const drop = $("drop"), fileInput = $("file"), uploadBtn = $("uploadBtn");
+    const importStatus = $("importStatus");
+
+    drop.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
+    ["dragenter", "dragover"].forEach((evt) =>
+      drop.addEventListener(evt, (event) => {
+        event.preventDefault();
+        drop.classList.add("drag");
+      })
+    );
+    ["dragleave", "drop"].forEach((evt) =>
+      drop.addEventListener(evt, (event) => {
+        event.preventDefault();
+        drop.classList.remove("drag");
+      })
+    );
+    drop.addEventListener("drop", (event) => {
+      const file = event.dataTransfer.files?.[0];
+      if (file) {
+        fileInput.files = event.dataTransfer.files;
+        setFile(file);
+      }
+    });
+
+    function setFile(file) {
+      selectedFile = file || null;
+      $("dropText").innerHTML = selectedFile
+        ? `已选择：<strong>${esc(selectedFile.name)}</strong>（${(selectedFile.size / 1048576).toFixed(2)} MB）`
+        : `点击选择，或把 <strong>.zip</strong> 拖到这里`;
+      uploadBtn.disabled = !selectedFile;
+    }
+
+    function jobLabel(status) {
+      return { queued: "排队", running: "处理中", success: "完成", failed: "失败" }[status] || status;
+    }
+
+    async function refreshJobs() {
+      try {
+        const res = await fetch("/api/imports?limit=10");
+        const data = await res.json();
+        const jobs = data.jobs || [];
+        if (!jobs.length) {
+          $("jobs").innerHTML = '<div class="empty">还没有导入任务。</div>';
+          return jobs;
+        }
+        $("jobs").innerHTML = jobs.map((job) => {
+          const cls = job.status === "success" ? "ok" : job.status === "failed" ? "fail" : "";
+          return `<div class="job">
+            <span>${esc(job.filename || "导入任务")} · ${esc(job.message || "")}</span>
+            <span class="${cls}">${esc(jobLabel(job.status))}</span>
+          </div>`;
+        }).join("");
+        return jobs;
+      } catch (err) {
+        return [];
+      }
+    }
+
+    uploadBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      uploadBtn.disabled = true;
+      importStatus.className = "status";
+      importStatus.textContent = "上传中…";
+      const form = new FormData();
+      form.append("file", selectedFile);
+      form.append("source", "auto");
+      try {
+        const res = await fetch("/api/import", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "上传失败");
+        importStatus.textContent = "已进入导入队列…";
+        fileInput.value = "";
+        setFile(null);
+        pollJob(data.job_id);
+        refreshJobs();
+      } catch (err) {
+        importStatus.className = "status error";
+        importStatus.textContent = err.message;
+        uploadBtn.disabled = !selectedFile;
+      }
+    });
+
+    async function pollJob(jobId) {
+      try {
+        const res = await fetch(`/api/imports/${jobId}`);
+        const job = await res.json();
+        importStatus.className = job.status === "failed" ? "status error" : "status";
+        importStatus.textContent = job.message || job.status;
+        if (job.status === "success" || job.status === "failed") {
+          uploadBtn.disabled = !selectedFile;
+          refreshStats();
+          refreshJobs();
+          return;
+        }
+        if (Date.now() - lastJobsRefresh > 3000) {
+          lastJobsRefresh = Date.now();
+          refreshJobs();
+        }
+        setTimeout(() => pollJob(jobId), 1000);
+      } catch (err) {
+        importStatus.className = "status error";
+        importStatus.textContent = "查询任务状态失败";
+        uploadBtn.disabled = !selectedFile;
+      }
+    }
+
+    refreshStats();
+    refreshJobs().then((jobs) => {
+      const active = (jobs || []).find(
+        (job) => job.status === "queued" || job.status === "running"
+      );
+      if (active) {
+        importStatus.textContent = active.message || "导入进行中…";
+        pollJob(active.id);
+      }
+    });
+  </script>
+</body>
+</html>

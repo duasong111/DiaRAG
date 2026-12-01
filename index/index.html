@@ -4,230 +4,21 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DiaRAG · 对话记忆库</title>
-  <style>
-    :root {
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --text: #1b1f24;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --accent: #0f766e;
-      --accent-soft: #ecfdf5;
-      --danger: #b91c1c;
-      --radius: 14px;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-      line-height: 1.6;
-    }
-    .wrap { flex: 1; min-width: 0; max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
-    .layout { display: flex; gap: 24px; max-width: 1260px; margin: 0 auto; padding: 0 20px; align-items: flex-start; }
-
-    /* 左侧历史会话 */
-    .sidebar {
-      width: 250px; flex: 0 0 250px; position: sticky; top: 0;
-      max-height: 100vh; overflow-y: auto; padding: 28px 0 24px;
-    }
-    .side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .side-title { font-size: 14px; font-weight: 650; }
-    button.small { font-size: 12px; padding: 5px 10px; }
-    .session-list { display: flex; flex-direction: column; gap: 6px; }
-    .session-item {
-      text-align: left; background: var(--panel); color: var(--text);
-      border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px;
-      cursor: pointer; font-weight: 500; line-height: 1.4;
-    }
-    .session-item:hover { border-color: #cbd5e1; }
-    .session-item.active { border-color: var(--accent); background: var(--accent-soft); }
-    .session-item .s-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .session-item .s-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
-    .sidebar .empty.small { font-size: 12px; }
-    @media (max-width: 860px) {
-      .layout { flex-direction: column; padding: 0 14px; gap: 0; }
-      .sidebar { width: 100%; flex: none; position: static; max-height: 210px; padding: 16px 0 0; }
-      .wrap { width: 100%; padding: 16px 6px 60px; }
-    }
-    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-    h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
-    h1 span { color: var(--accent); }
-    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
-    .badge {
-      font-size: 12px; color: var(--muted); background: var(--panel);
-      border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
-    }
-    .badge.warn { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
-    .stats { display: flex; gap: 18px; flex-wrap: wrap; margin: 14px 0 26px; }
-    .stat { font-size: 13px; color: var(--muted); }
-    .stat b { display: block; font-size: 20px; color: var(--text); font-weight: 650; }
-    .panel {
-      background: var(--panel); border: 1px solid var(--line);
-      border-radius: var(--radius); padding: 22px; margin-bottom: 22px;
-    }
-    h2 { font-size: 16px; margin: 0 0 4px; }
-    .hint { font-size: 13px; color: var(--muted); margin: 0 0 16px; }
-    .drop {
-      border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 26px 20px;
-      text-align: center; cursor: pointer; transition: 0.15s;
-      background: #fbfcfd;
-    }
-    .drop:hover, .drop.drag { border-color: var(--accent); background: var(--accent-soft); }
-    .drop strong { color: var(--accent); }
-    .drop input { display: none; }
-    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
-    button {
-      font: inherit; border: 0; border-radius: 10px; padding: 9px 16px;
-      background: var(--accent); color: white; cursor: pointer; font-weight: 600;
-    }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.ghost { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
-    .status { font-size: 13px; color: var(--muted); }
-    .status.error { color: var(--danger); }
-
-    /* chat */
-    .chat {
-      display: flex; flex-direction: column; gap: 14px;
-      max-height: 520px; overflow-y: auto; padding: 6px 4px 12px;
-    }
-    .msg { display: flex; flex-direction: column; align-items: flex-start; }
-    .msg.user { align-items: flex-end; }
-    .bubble {
-      max-width: 86%; padding: 10px 14px; border-radius: 12px;
-      font-size: 14px; white-space: pre-wrap; word-break: break-word;
-      background: #f1f5f9; border: 1px solid var(--line); border-bottom-left-radius: 4px;
-    }
-    .msg.user .bubble {
-      background: var(--accent); color: #fff; border-color: var(--accent);
-      border-radius: 12px; border-bottom-right-radius: 4px;
-    }
-    .msg.pending .bubble { color: var(--muted); font-style: italic; }
-    .cache-badge {
-      margin-top: 6px; font-size: 12px; color: var(--accent);
-      background: var(--accent-soft); border: 1px solid #d1fae5;
-      border-radius: 999px; padding: 2px 10px;
-    }
-    .cache-badge.weak { color: #92400e; background: #fffbeb; border-color: #fde68a; }
-    .history-question {
-      max-width: 86%; margin-top: 6px; font-size: 12px; color: var(--muted);
-      padding: 6px 10px; border-left: 2px solid #fde68a; background: #fffdf5;
-      border-radius: 0 8px 8px 0; white-space: pre-wrap; word-break: break-word;
-    }
-    .history-question b { color: var(--text); font-weight: 600; }
-    .feedback { display: flex; gap: 8px; margin-top: 6px; }
-    .feedback button { font-size: 12px; padding: 4px 10px; }
-    .sources { max-width: 86%; margin-top: 6px; font-size: 12px; color: var(--muted); }
-    .sources summary { cursor: pointer; user-select: none; }
-    .src-item {
-      margin-top: 6px; padding-left: 9px; border-left: 2px solid var(--line);
-      white-space: pre-wrap;
-    }
-    .src-item b { color: var(--text); font-weight: 600; }
-    .chatbar { display: flex; gap: 10px; align-items: flex-end; margin-top: 8px; }
-    .chatbar textarea {
-      flex: 1; font: inherit; font-size: 14px; padding: 10px 14px;
-      border-radius: 10px; border: 1px solid var(--line); background: #fbfcfd;
-      outline: none; resize: vertical; min-height: 44px; max-height: 140px;
-    }
-    .chatbar textarea:focus { border-color: var(--accent); }
-
-    /* search */
-    .searchbar { display: flex; gap: 10px; }
-    .searchbar input {
-      flex: 1; font: inherit; padding: 11px 14px; border-radius: 10px;
-      border: 1px solid var(--line); background: #fbfcfd; outline: none;
-    }
-    .searchbar input:focus { border-color: var(--accent); }
-    .results { margin-top: 18px; display: grid; gap: 12px; }
-    .hit {
-      border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
-      background: #fcfdfe;
-    }
-    .hit .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-    .hit .title { font-weight: 650; color: var(--text); }
-    .hit .text { white-space: pre-wrap; font-size: 14px; color: #333b45; }
-    .empty { color: var(--muted); font-size: 14px; padding: 12px 0; }
-    .jobs { margin-top: 16px; display: grid; gap: 8px; }
-    .job { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
-    .job .ok { color: var(--accent); }
-    .job .fail { color: var(--danger); }
-
-    /* 富文本回答 */
-    .bubble.rich { white-space: normal; }
-    .bubble.rich > :first-child { margin-top: 0; }
-    .bubble.rich > :last-child { margin-bottom: 0; }
-    .rich p { margin: 0 0 9px; }
-    .rich h1, .rich h2, .rich h3, .rich h4, .rich h5, .rich h6 {
-      margin: 14px 0 8px; line-height: 1.35; font-weight: 650;
-    }
-    .rich h1 { font-size: 20px; }
-    .rich h2 { font-size: 17px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
-    .rich h3 { font-size: 15px; }
-    .rich h4, .rich h5, .rich h6 { font-size: 14px; }
-    .rich ul, .rich ol { margin: 6px 0 10px; padding-left: 22px; }
-    .rich li { margin: 3px 0; }
-    .rich a { color: var(--accent); text-decoration: none; }
-    .rich a:hover { text-decoration: underline; }
-    .rich code {
-      font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
-      font-size: 12.5px; background: #eef2f7; border-radius: 5px; padding: 1px 5px;
-    }
-    .rich pre.code {
-      background: #0f172a; color: #e2e8f0; border-radius: 9px;
-      padding: 11px 13px; overflow-x: auto; margin: 8px 0 10px; line-height: 1.5;
-    }
-    .rich pre.code code { background: none; padding: 0; color: inherit; font-size: 12.5px; }
-    .rich blockquote {
-      margin: 8px 0; padding: 7px 12px; color: var(--muted);
-      background: #f8fafc; border-left: 3px solid #cbd5e1; border-radius: 0 8px 8px 0;
-    }
-    .rich hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
-    .rich .table-wrap { overflow-x: auto; margin: 8px 0 10px; }
-    .rich table { border-collapse: collapse; width: 100%; font-size: 13px; }
-    .rich th, .rich td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
-    .rich th { background: #f8fafc; font-weight: 600; }
-    .rich .rich-box {
-      border: 1px solid var(--line); border-radius: 12px;
-      padding: 12px; margin: 8px 0; background: #fcfdfe;
-    }
-    .rich .rich-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .rich .rich-row > * { margin: 0; }
-    .rich .rich-badge {
-      display: inline-block; font-size: 12px; line-height: 1.7; white-space: nowrap;
-      border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line);
-      background: #f1f5f9; color: var(--muted); vertical-align: middle;
-    }
-    .rich .rich-badge.success { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
-    .rich .rich-badge.warn { color: #92400e; background: #fffbeb; border-color: #fde68a; }
-    .rich .rich-badge.danger { color: var(--danger); background: #fef2f2; border-color: #fecaca; }
-    .rich .rich-badge.primary { color: var(--accent); background: var(--accent-soft); border-color: #d1fae5; }
-    .rich .rich-caption { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .rich .rich-text { vertical-align: middle; }
-    .rich .rich-text.xs { font-size: 12px; }
-    .rich .rich-text.sm { font-size: 13px; }
-    .rich .rich-text.lg { font-size: 15px; }
-    .rich .rich-text.muted { color: var(--muted); }
-    .rich .rich-text.success { color: #047857; }
-    .rich .rich-text.danger { color: var(--danger); }
-    .rich .rich-text.primary { color: var(--accent); }
-    .rich .rich-icon { display: inline-block; line-height: 1; vertical-align: middle; }
-    .rich .rich-icon.muted { color: var(--muted); }
-    .rich .rich-icon.success { color: #059669; }
-    .rich .rich-icon.danger { color: var(--danger); }
-    .rich .rich-icon.warn { color: #d97706; }
-    .rich .rich-icon.primary { color: var(--accent); }
-    .rich .rich-image {
-      display: inline-flex; align-items: center; font-size: 12px; color: var(--muted);
-      background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 2px 8px;
-    }
-    .rich .rich-link { font-size: 12px; }
-    .hit .text.rich { white-space: normal; }
-    footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 40px; }
-  </style>
+  <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
+  <nav class="topnav">
+    <a class="brand" href="/">Dia<span>RAG</span></a>
+    <div class="navlinks">
+      <a href="/" class="active">知识库问答</a>
+      <a href="/import">导入数据</a>
+    </div>
+    <div class="nav-actions">
+      <span class="badge" id="embedder">embedding: …</span>
+      <span class="badge" id="llmBadge">LLM: …</span>
+      <button class="ghost small" id="settingsBtn" type="button">模型设置</button>
+    </div>
+  </nav>
   <div class="layout">
     <aside class="sidebar">
       <div class="side-head">
@@ -239,36 +30,14 @@
       </div>
     </aside>
     <main class="wrap">
-    <header>
-      <h1>Dia<span>RAG</span></h1>
-      <div class="badges">
-        <span class="badge" id="embedder">embedding: …</span>
-        <span class="badge" id="llmBadge">LLM: …</span>
-      </div>
-    </header>
-
     <div class="stats" id="stats"></div>
 
     <section class="panel">
-      <h2>导入 ChatGPT 聊天记录</h2>
-      <p class="hint">上传 ChatGPT 导出的 zip（旧版 conversations.json 或新版 conversations-*.json 分片都支持）。重复导入会自动跳过未变化的会话。</p>
-      <label class="drop" id="drop">
-        <input type="file" id="file" accept=".zip,.json" />
-        <div id="dropText">点击选择，或把 <strong>.zip</strong> 拖到这里</div>
-      </label>
-      <div class="row">
-        <button id="uploadBtn" disabled>开始导入</button>
-        <span class="status" id="importStatus"></span>
-      </div>
-      <div class="jobs" id="jobs"></div>
-    </section>
-
-    <section class="panel">
       <h2>知识库问答</h2>
-      <p class="hint">回答会先检索你的历史对话与长期记忆，再交给 DeepSeek 生成，并标注引用来源。</p>
+      <p class="hint">回答会先检索你的历史对话与长期记忆，再交给当前配置的模型生成，并标注引用来源。右上角「模型设置」可以切换厂商和模型。</p>
       <div class="chat" id="chat">
         <div class="msg assistant">
-          <div class="bubble">你好，我是 DiaRAG。先导入 ChatGPT 聊天记录，然后可以直接问我与历史对话相关的问题。</div>
+          <div class="bubble">你好，我是 DiaRAG。先到 <a href="/import">导入数据</a> 上传 ChatGPT 或 Grok 聊天记录，然后可以直接问我与历史对话相关的问题。</div>
         </div>
       </div>
       <form class="chatbar" id="chatForm">
@@ -299,17 +68,51 @@
     </main>
   </div>
 
+  <div class="modal" id="llmModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="llmModalTitle">
+      <div class="modal-head">
+        <h3 id="llmModalTitle">模型设置</h3>
+        <button class="modal-close" id="llmClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <p class="hint">选择厂商、填写 API Key，测试通过后保存即可立即生效。Key 只保存在本机 <code>data/llm_config.json</code>，页面只显示掩码。</p>
+
+      <div class="field">
+        <label for="llmProvider">厂商</label>
+        <select id="llmProvider"></select>
+      </div>
+
+      <div class="field">
+        <label for="llmBaseUrl">Base URL</label>
+        <input id="llmBaseUrl" type="url" spellcheck="false" placeholder="https://api.example.com/v1" />
+        <span class="note">OpenAI 兼容接口地址，一般以 /v1 结尾；填到 /chat/completions 也可以，会自动去掉。远程地址建议用 https。</span>
+      </div>
+
+      <div class="field">
+        <label for="llmApiKey">API Key</label>
+        <input id="llmApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="留空则不修改已保存的 Key" />
+        <span class="note" id="llmKeyState">还未保存 API Key</span>
+      </div>
+
+      <div class="field">
+        <label for="llmModel">模型</label>
+        <input id="llmModel" list="llmModelOptions" spellcheck="false" placeholder="例如 deepseek-chat" />
+        <datalist id="llmModelOptions"></datalist>
+        <span class="note">可以先点「测试连接」，会自动拉取该接口可用的模型列表。</span>
+      </div>
+
+      <div class="status" id="llmStatus"></div>
+
+      <div class="modal-actions">
+        <button class="ghost" id="llmTestBtn" type="button">测试连接</button>
+        <button id="llmSaveBtn" type="button">保存并生效</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/common.js"></script>
   <script>
-    const $ = (id) => document.getElementById(id);
-    let selectedFile = null;
     let sessionId = localStorage.getItem("diarag_session") || null;
     let sessions = [];
-
-    function esc(value) {
-      return String(value ?? "").replace(/[&<>"']/g, (c) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[c]));
-    }
 
     /* ---------------- 富文本渲染 ----------------
        先整体转义，再按受限语法生成 HTML。
@@ -638,126 +441,151 @@
       return renderRichNodes(splitRich(text), false);
     }
 
-    /* ---------------- upload ---------------- */
-
-    const drop = $("drop"), fileInput = $("file"), uploadBtn = $("uploadBtn");
-    const importStatus = $("importStatus");
-
-    drop.addEventListener("click", () => fileInput.click());
-    fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
-    ["dragenter", "dragover"].forEach((evt) =>
-      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add("drag"); })
-    );
-    ["dragleave", "drop"].forEach((evt) =>
-      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.remove("drag"); })
-    );
-    drop.addEventListener("drop", (e) => {
-      const f = e.dataTransfer.files?.[0];
-      if (f) { fileInput.files = e.dataTransfer.files; setFile(f); }
-    });
-
-    function setFile(file) {
-      selectedFile = file || null;
-      $("dropText").innerHTML = selectedFile
-        ? `已选择：<strong>${esc(selectedFile.name)}</strong>（${(selectedFile.size / 1048576).toFixed(2)} MB）`
-        : `点击选择，或把 <strong>.zip</strong> 拖到这里`;
-      uploadBtn.disabled = !selectedFile;
-    }
-
-    async function refreshStats() {
-      try {
-        const res = await fetch("/api/stats");
-        const data = await res.json();
-        const c = data.counts || {};
-        const mem = c.memories || {};
-        const cache = c.cache || {};
-        const longTerm = Object.entries(mem).filter(([k]) => k.startsWith("long_term")).reduce((a, [, v]) => a + v, 0);
-        const items = [
-          ["会话", c.conversations], ["问答", c.qa_pairs], ["片段", c.chunks],
-          ["短期记忆", c.session_turns], ["长期记忆", longTerm],
-          ["缓存", cache.total], ["缓存命中", cache.total_hits]
-        ];
-        $("stats").innerHTML = items.map(([label, value]) =>
-          `<div class="stat"><b>${esc(value ?? 0)}</b>${esc(label)}</div>`).join("");
-        $("embedder").textContent = `embedding: ${data.embedder || "?"}`;
-        if (cache.total !== undefined) {
-          const saved = cache.estimated_tokens_saved ?? 0;
-          $("cacheInfo").textContent =
-            `答案缓存 ${cache.total} 条 · 命中 ${cache.total_hits ?? 0} 次 · 约省 ${saved} tokens`;
-        }
-      } catch (err) { /* ignore */ }
-    }
-
     async function refreshLlmConfig() {
       try {
         const res = await fetch("/api/chat/config");
         const data = await res.json();
         const badge = $("llmBadge");
         if (data.configured) {
-          badge.textContent = `LLM: ${data.model}`;
+          const label = data.provider_name && data.provider_name !== data.model
+            ? `${data.provider_name} / ${data.model}` : data.model;
+          badge.textContent = `LLM: ${label}`;
           badge.className = "badge";
         } else {
           badge.textContent = "LLM 未配置";
           badge.className = "badge warn";
-          $("chatStatus").textContent = "未检测到 LLM_API_KEY，请检查 .env 后重启服务。";
+          $("chatStatus").textContent = "未配置 LLM，请点右上角「模型设置」选择厂商并填写 API Key。";
           $("chatStatus").className = "status error";
         }
       } catch (err) { /* ignore */ }
     }
 
-    async function refreshJobs() {
-      try {
-        const res = await fetch("/api/imports?limit=5");
-        const data = await res.json();
-        const jobs = data.jobs || [];
-        if (!jobs.length) { $("jobs").innerHTML = ""; return; }
-        $("jobs").innerHTML = jobs.map((job) => {
-          const cls = job.status === "success" ? "ok" : job.status === "failed" ? "fail" : "";
-          const label = { queued: "排队", running: "处理中", success: "完成", failed: "失败" }[job.status] || job.status;
-          return `<div class="job"><span>${esc(job.filename || "导入任务")} · ${esc(job.message || "")}</span><span class="${cls}">${esc(label)}</span></div>`;
-        }).join("");
-      } catch (err) { /* ignore */ }
+    /* ---------------- 模型设置 ---------------- */
+    let llmProviders = [];
+
+    async function loadLlmProviders() {
+      if (llmProviders.length) return llmProviders;
+      const res = await fetch("/api/llm/providers");
+      if (!res.ok) throw new Error("读取厂商列表失败");
+      const data = await res.json();
+      llmProviders = data.providers || [];
+      return llmProviders;
     }
 
-    uploadBtn.addEventListener("click", async () => {
-      if (!selectedFile) return;
-      uploadBtn.disabled = true;
-      importStatus.className = "status";
-      importStatus.textContent = "上传中…";
-      const form = new FormData();
-      form.append("file", selectedFile);
-      form.append("source", "chatgpt");
-      try {
-        const res = await fetch("/api/import", { method: "POST", body: form });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "上传失败");
-        importStatus.textContent = "已进入导入队列…";
-        pollJob(data.job_id);
-        refreshJobs();
-      } catch (err) {
-        importStatus.className = "status error";
-        importStatus.textContent = err.message;
-        uploadBtn.disabled = false;
-      }
-    });
+    function providerById(id) {
+      return llmProviders.find((p) => p.id === id) || null;
+    }
 
-    async function pollJob(jobId) {
+    function fillModelOptions(models) {
+      $("llmModelOptions").innerHTML = (models || [])
+        .map((m) => `<option value="${esc(m)}"></option>`).join("");
+    }
+
+    function applyProvider(id, resetModel) {
+      const provider = providerById(id);
+      if (!provider) return;
+      $("llmBaseUrl").value = provider.base_url || "";
+      fillModelOptions(provider.models || []);
+      if (resetModel) $("llmModel").value = (provider.models || [])[0] || "";
+      $("llmApiKey").placeholder = provider.api_key_required
+        ? "留空则不修改已保存的 Key"
+        : "本地模型可留空";
+    }
+
+    async function openLlmSettings() {
+      const status = $("llmStatus");
+      status.className = "status";
+      status.textContent = "";
       try {
-        const res = await fetch(`/api/imports/${jobId}`);
-        const job = await res.json();
-        importStatus.className = job.status === "failed" ? "status error" : "status";
-        importStatus.textContent = job.message || job.status;
-        if (job.status === "success" || job.status === "failed") {
-          uploadBtn.disabled = false;
-          refreshStats();
-          refreshJobs();
-          return;
-        }
-        setTimeout(() => pollJob(jobId), 1000);
+        const [providers, config] = await Promise.all([
+          loadLlmProviders(),
+          fetch("/api/llm/config").then((r) => r.json()),
+        ]);
+        $("llmProvider").innerHTML = providers
+          .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+        $("llmProvider").value = config.provider || "custom";
+        $("llmBaseUrl").value = config.base_url || "";
+        $("llmModel").value = config.model || "";
+        $("llmApiKey").value = "";
+        const provider = providerById(config.provider);
+        fillModelOptions(provider ? provider.models : []);
+        $("llmKeyState").textContent = config.api_key_set
+          ? `已保存 API Key：${config.api_key_masked}（来源：${config.source === "env" ? ".env" : "页面设置"}）`
+          : (config.api_key_required ? "还未保存 API Key" : "该厂商通常不需要 API Key");
+        $("llmModal").hidden = false;
       } catch (err) {
-        importStatus.className = "status error";
-        importStatus.textContent = "查询任务状态失败";
-        uploadBtn.disabled = false;
+        alert("读取模型配置失败：" + err.message);
+      }
+    }
+
+    function closeLlmSettings() {
+      $("llmModal").hidden = true;
+    }
+
+    function llmPayload() {
+      return {
+        provider: $("llmProvider").value,
+        base_url: $("llmBaseUrl").value.trim(),
+        model: $("llmModel").value.trim(),
+        api_key: $("llmApiKey").value.trim() || null,
+      };
+    }
+
+    async function testLlm() {
+      const btn = $("llmTestBtn");
+      const status = $("llmStatus");
+      btn.disabled = true;
+      status.className = "status";
+      status.textContent = "测试中…";
+      try {
+        const res = await fetch("/api/llm/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(llmPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "测试失败");
+        status.className = data.ok ? "status ok" : "status error";
+        status.textContent = data.message + (data.latency_ms ? `（${data.latency_ms} ms）` : "");
+        if (data.models && data.models.length) {
+          fillModelOptions(data.models);
+          if (!$("llmModel").value.trim()) $("llmModel").value = data.models[0];
+        }
+        if (data.ok) $("llmKeyState").textContent = "连接已通过，点「保存并生效」后使用。";
+      } catch (err) {
+        status.className = "status error";
+        status.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function saveLlm() {
+      const btn = $("llmSaveBtn");
+      const status = $("llmStatus");
+      btn.disabled = true;
+      status.className = "status";
+      status.textContent = "保存中…";
+      try {
+        const res = await fetch("/api/llm/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(llmPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "保存失败");
+        status.className = "status ok";
+        status.textContent = "已保存，立即生效。";
+        $("llmApiKey").value = "";
+        $("llmKeyState").textContent = data.api_key_set
+          ? `已保存 API Key：${data.api_key_masked}（来源：页面设置）`
+          : "还未保存 API Key";
+        refreshLlmConfig();
+      } catch (err) {
+        status.className = "status error";
+        status.textContent = err.message;
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -983,8 +811,8 @@
       } catch (err) {
         pending.wrap.classList.remove("pending");
         pending.bubble.textContent = `出错了：${err.message}`;
-        $("chatStatus").textContent = err.message.includes("LLM_API_KEY")
-          ? "请检查 .env 中的 LLM_API_KEY 并重启服务。"
+        $("chatStatus").textContent = /API Key|LLM/.test(err.message)
+          ? "请点右上角「模型设置」检查厂商、API Key 和模型。"
           : "";
         $("chatStatus").className = "status error";
       } finally {
@@ -1080,8 +908,23 @@
       }
     });
 
+    /* ---------------- 模型设置事件 ---------------- */
+
+    $("settingsBtn").addEventListener("click", openLlmSettings);
+    $("llmClose").addEventListener("click", closeLlmSettings);
+    $("llmModal").addEventListener("click", (event) => {
+      if (event.target === $("llmModal")) closeLlmSettings();
+    });
+    $("llmProvider").addEventListener("change", () => {
+      applyProvider($("llmProvider").value, true);
+    });
+    $("llmTestBtn").addEventListener("click", testLlm);
+    $("llmSaveBtn").addEventListener("click", saveLlm);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !$("llmModal").hidden) closeLlmSettings();
+    });
+
     refreshStats();
-    refreshJobs();
     refreshLlmConfig();
     refreshSessions().then(() => {
       if (sessionId) loadSession(sessionId);

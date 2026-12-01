@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 import re
 import threading
 from abc import ABC, abstractmethod
@@ -88,10 +89,18 @@ class HashEmbedder(Embedder):
 
 
 class FastEmbedEmbedder(Embedder):
-    def __init__(self, model_name: str, cache_dir: str | None = None):
+    def __init__(
+        self,
+        model_name: str,
+        cache_dir: str | None = None,
+        threads: int | None = None,
+    ):
         from fastembed import TextEmbedding  # 延迟导入，未安装时由上层降级
 
-        self._model = TextEmbedding(model_name=model_name, cache_dir=cache_dir)
+        kwargs = {"threads": threads} if threads else {}
+        self._model = TextEmbedding(
+            model_name=model_name, cache_dir=cache_dir, **kwargs
+        )
         self.name = f"fastembed:{model_name}"
         probe = next(iter(self._model.embed(["dimension probe"])))
         self.dim = int(np.asarray(probe).size)
@@ -130,11 +139,13 @@ _EMBEDDER_CACHE: dict[tuple, Embedder] = {}
 _CACHE_LOCK = threading.Lock()
 
 
-def _build_one(provider: str, model: str, cache_dir: str | None) -> Embedder:
+def _build_one(
+    provider: str, model: str, cache_dir: str | None, threads: int | None
+) -> Embedder:
     if provider == "hash":
         return HashEmbedder()
     if provider == "fastembed":
-        return FastEmbedEmbedder(model, cache_dir)
+        return FastEmbedEmbedder(model, cache_dir, threads=threads)
     if provider in ("sentence-transformers", "sentence_transformers", "st"):
         return SentenceTransformerEmbedder(model)
     raise ValueError(f"未知的 embedding provider: {provider}")
@@ -148,7 +159,10 @@ def get_embedder(settings: Settings) -> Embedder:
     else:
         candidates = [provider]
 
-    key = (provider, settings.embed_model, str(settings.model_cache_dir))
+    threads = settings.embed_threads
+    if threads <= 0:
+        threads = min(16, os.cpu_count() or 4)
+    key = (provider, settings.embed_model, str(settings.model_cache_dir), threads)
     with _CACHE_LOCK:
         cached = _EMBEDDER_CACHE.get(key)
         if cached is not None:
@@ -158,7 +172,10 @@ def get_embedder(settings: Settings) -> Embedder:
         for candidate in candidates:
             try:
                 embedder = _build_one(
-                    candidate, settings.embed_model, str(settings.model_cache_dir)
+                    candidate,
+                    settings.embed_model,
+                    str(settings.model_cache_dir),
+                    threads,
                 )
                 logger.info("Embedding provider: %s (dim=%s)", embedder.name, embedder.dim)
                 _EMBEDDER_CACHE[key] = embedder

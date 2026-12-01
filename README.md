@@ -1,26 +1,33 @@
 # DiaRAG
 
-个人 AI 对话记忆库：导入 ChatGPT 聊天记录，做切片 / 嵌入 / 混合检索，并提供长短期记忆。通过 MCP 让 AI 在回答重复问题前先查历史，命中就直接复用，减少重复推理和 token 消耗。
+个人 AI 对话记忆库：导入 ChatGPT / Grok 聊天记录，做切片 / 嵌入 / 混合检索，并提供长短期记忆。通过 MCP 让 AI 在回答重复问题前先查历史，命中就直接复用，减少重复推理和 token 消耗。
 
-当前阶段：**ChatGPT 导出导入（含新版分片格式）+ RAG + 长短期记忆 + 答案缓存 + DeepSeek 知识库问答 + MCP server + 简单 Web 上传**。
+当前阶段：**ChatGPT / Grok 导出导入 + RAG + 长短期记忆 + 答案缓存 + 多厂商 LLM 知识库问答 + MCP server + 简单 Web 上传**。
 
 ## 能力
 
-- 直接上传 ChatGPT 导出的 `.zip`，同时兼容：
-  - 旧版单文件 `conversations.json`
-  - 新版分片 `conversations-000.json`、`conversations-001.json` …
-- 正确裁剪 `mapping` 树：只导入当前激活分支，跳过被“重新生成”丢弃的旧回答
+- 直接上传 ChatGPT / Grok 导出的 `.zip`，会自动识别来源：
+  - ChatGPT：旧版单文件 `conversations.json`
+  - ChatGPT：新版分片 `conversations-000.json`、`conversations-001.json` …
+  - Grok：`prod-grok-backend.json`（导出包内任意层级都可以）
+- 正确裁剪对话树：只导入当前激活分支，跳过被“重新生成”丢弃的旧回答
+  - ChatGPT 从 `current_node` 沿 `parent` 回溯
+  - Grok 从 `leaf_response_id` 沿 `parent_response_id` 回溯；leaf 缺失时退化为终端节点
 - 过滤系统消息、工具调用、代码解释器中间消息、隐藏消息
 - 按「问 + 答」轮次切片，长答案滑动窗口切分并保留问题前缀
 - 向量检索 + SQLite FTS5（trigram，中文友好）混合检索，RRF 融合
-- 检索结果 + 长期记忆作为上下文，调用 DeepSeek（OpenAI 兼容接口）生成回答，并标注来源
+- 检索结果 + 长期记忆作为上下文，调用 OpenAI 兼容接口生成回答，并标注来源；页面「模型设置」可在 DeepSeek / OpenAI / Kimi / 智谱 / 通义 / 硅基流动 / OpenRouter / Groq / Ollama / LM Studio / 自定义之间切换，测试连通性、拉取模型列表、保存后立即生效
 - 重复导入幂等：内容未变化的会话自动跳过
 - 短期记忆：按会话保存最近轮次，带 TTL
 - 左侧历史会话栏：列出最近会话（首条提问、时间、轮数），点击回放并继续对话
 - 长期记忆：重要性、强度、遗忘曲线、命中强化、会话整合
 - 答案缓存：历史问答回填 + 语义问句匹配，命中直接返回、不调用 LLM；新回答先进 `candidate`，经反馈/重复命中晋升 `active`
 - MCP server（stdio）：核心工具 `recall` 在服务端完成“缓存优先、未命中再检索”，一次调用即可；另有 `get_conversation` / `save_qa` / `save_turn` / `feedback` / `import_history` / `stats`，接入 Claude Code、Claude Desktop、Cursor、Trae 等客户端
-- FastAPI 后端 + 零构建单页前端（`index/index.html`）：回答按 Markdown 渲染（标题 / 列表 / 表格 / 代码块 / 链接），并支持 `<box> <row> <badge> <icon> <caption> <text> <Link>` 组件语法渲染成卡片式界面（全部先转义再渲染，链接仅允许 http/https/mailto）
+- FastAPI 后端 + 零构建前端，拆成两个页面，顶部导航切换：
+  - `index/index.html`：知识库问答、检索历史、左侧会话列表、模型设置
+  - `index/import.html`：上传 ChatGPT / Grok 导出、查看导入任务与进度
+  - 公共样式和脚本放在 `index/style.css`、`index/common.js`
+  - 回答按 Markdown 渲染（标题 / 列表 / 表格 / 代码块 / 链接），并支持 `<box> <row> <badge> <icon> <caption> <text> <Link>` 组件语法渲染成卡片式界面（全部先转义再渲染，链接仅允许 http/https/mailto）
 
 ## 快速开始
 
@@ -37,9 +44,9 @@ pip install -e ".[dev]"
 # 可选：安装本地嵌入模型（推荐，中文效果远好于兜底哈希）
 pip install -e ".[fastembed]"
 
-# 配置 LLM（DeepSeek）
-cp .env.example .env
-# 编辑 .env，填写 LLM_API_KEY
+# 可选：配置 LLM
+# 方式一（推荐）：启动后点右上角「模型设置」，选择厂商、填 API Key、测试并保存
+# 方式二：cp .env.example .env，编辑 .env 填写 LLM_API_KEY（页面配置优先于 .env）
 ```
 
 启动：
@@ -49,7 +56,7 @@ diarag serve
 # 打开 http://127.0.0.1:8000
 ```
 
-上传 ChatGPT 导出 zip，或在没有真实数据时先生成演示文件：
+打开 http://127.0.0.1:8000 ，先到顶部导航的「导入数据」页上传 ChatGPT 或 Grok 导出的 zip；没有真实数据时可以先生成演示文件：
 
 ```bash
 python scripts/make_sample_export.py
@@ -67,6 +74,19 @@ diarag stats
 diarag mcp                  # 启动 MCP server（stdio，供 AI 客户端调用）
 ```
 
+## 模型配置
+
+不写 `.env` 也能用：打开页面 → 右上角「模型设置」→ 选择厂商 → 填 API Key（本地 Ollama / LM Studio 可留空）→「测试连接」→「保存并生效」。
+
+- 支持的预设：DeepSeek、OpenAI、Moonshot / Kimi、智谱 GLM、通义千问 / DashScope、硅基流动、OpenRouter、Groq、Ollama、LM Studio、自定义 OpenAI 兼容接口
+- 「测试连接」先请求 `GET {base_url}/models` 拉取可用模型；接口不支持时自动退化为一次 `max_tokens=1` 的最小对话
+- 保存后热替换 `ChatLLM`，不需要重启服务
+- 配置保存在 `data/llm_config.json`，权限尽量设为 `0600`；页面和 API 只回显掩码（如 `••••1234`），不会把完整 key 发给浏览器
+- 优先级：页面保存的 `llm_config.json` > `.env`。删除该文件即可回到 `.env` 配置
+- API Key 留空保存表示沿用已有 key；换厂商时建议重新填写
+- Base URL 一般填到 `/v1` 结尾；填成 `.../chat/completions` 会自动去掉后缀
+- 请求走 OpenAI 兼容的 `/chat/completions`，所以任何兼容该协议的网关都能用
+
 ## 架构
 
 ```
@@ -76,6 +96,9 @@ diarag mcp                  # 启动 MCP server（stdio，供 AI 客户端调用
   ingest/chatgpt.py      流式解析 conversations.json
         │                 · mapping 树 → 激活路径
         │                 · 过滤 non-text / tool / hidden
+  ingest/grok.py         流式解析 prod-grok-backend.json
+        │                 · leaf_response_id → parent 链 → 激活路径
+        │                 · 兼容 ISO / Unix / Mongo $date 时间戳
         ▼
   ingest/importer.py     幂等 upsert（content hash）
         │
@@ -97,10 +120,11 @@ diarag mcp                  # 启动 MCP server（stdio，供 AI 客户端调用
   cache.py               canonical question / 语义命中 / 反馈晋升
         │
         ├── chat.py      缓存命中 → 直接返回；未命中 → 检索 + 记忆 → LLM
-        └── llm.py       OpenAI 兼容客户端（DeepSeek 默认）
+        ├── llm.py       OpenAI 兼容客户端（chat / models / 连通性测试）
+        └── llm_config.py 厂商预设 + 本机配置存储（页面优先，回退 .env）
         │
         ▼
-  api/main.py            FastAPI + 单页前端（index/index.html）
+  api/main.py            FastAPI + 两页前端（问答 / 导入）
         │
         ▼
   mcp_server.py          MCP stdio：recall（缓存优先 + 未命中自动检索）/ get / save / feedback
@@ -109,6 +133,22 @@ diarag mcp                  # 启动 MCP server（stdio，供 AI 客户端调用
 ### 为什么只导入激活分支
 
 ChatGPT 导出的每个会话是 `mapping` 树：用户点“重新生成”会产生兄弟节点。如果按数组全量导入，废弃回答也会进入检索，之后做答案缓存时会污染结果。导入器从 `current_node` 沿 `parent` 回溯到根，只保留当前路径。
+
+Grok 的 `prod-grok-backend.json` 是 `responses` 数组：每条 response 带 `parent_response_id`，会话带 `leaf_response_id`。导入器从 leaf 沿 parent 回溯，得到当前激活分支；部分会话 leaf 为空或不在导出中，此时选择没有子节点的终端 response。发送者 `human` / `assistant`（含大写 `ASSISTANT`）会归一化为 `user` / `assistant`，其他角色跳过。
+
+### Grok 导出补充
+
+Grok 的「下载我的数据」zip 里通常包含：
+
+```
+ttl/30d/export_data/<user-id>/prod-grok-backend.json   ← 只读这个
+ttl/30d/export_data/<user-id>/prod-mc-asset-server/…   ← 图片/附件，忽略
+```
+
+- 上传时 `source=auto`（默认）即可，页面会根据压缩包内容自动识别为 `grok`
+- 时间戳兼容 ISO 字符串、Unix 秒/毫秒、Mongo `{"$date": {"$numberLong": ...}}`
+- 实测一个 162MB 导出：1077 个会话 / 11161 条消息 / 5553 轮问答 / 33604 个片段，解析约 2 秒；主要耗时在向量化，20 核 CPU、16 线程约 15 片段/秒，整体约 35–45 分钟（后台任务，页面可看进度）
+- 导入是幂等的：同样的导出重复上传会跳过未变化的会话
 
 ## 长短期记忆
 
@@ -192,28 +232,33 @@ recency = exp(-days_since_access / (30 × strength))
 | `DIARAG_MODEL_CACHE_DIR` | `data/models` | 嵌入模型缓存 |
 | `DIARAG_EMBED_PROVIDER` | `auto` | 见上表 |
 | `DIARAG_EMBED_MODEL` | `BAAI/bge-small-zh-v1.5` | 嵌入模型名 |
+| `DIARAG_EMBED_THREADS` | `0` | fastembed / ONNX 线程数；`0` = `min(16, CPU 核数)`。导入大文件时可调大，查询服务可调小 |
 | `DIARAG_USER_ID` | `local` | 当前用户命名空间 |
 | `DIARAG_SHORT_TERM_TTL_HOURS` | `24` | 短期记忆 TTL |
 | `DIARAG_MAX_UPLOAD_MB` | `2048` | 上传文件上限 |
 | `DIARAG_MAX_JSON_MB` | `4096` | `conversations.json` 解压后上限（防 zip 炸弹） |
 | `DIARAG_HOST` / `DIARAG_PORT` | `127.0.0.1` / `8000` | Web 服务地址 |
-| `LLM_API_KEY` | 无 | DeepSeek / OpenAI 兼容接口的 key（必填才能问答） |
-| `LLM_BASE_URL` | `https://api.deepseek.com` | LLM 接口地址 |
-| `LLM_MODEL_ID` | `deepseek-chat` | 模型名，也可用 `deepseek-reasoner` |
+| `LLM_API_KEY` | 无 | OpenAI 兼容接口的 key；页面「模型设置」未保存时使用 |
+| `LLM_BASE_URL` | `https://api.deepseek.com` | LLM 接口地址（页面未保存时使用） |
+| `LLM_MODEL_ID` | `deepseek-chat` | 模型名（页面未保存时使用） |
 | `DIARAG_LLM_TIMEOUT_SEC` | `90` | LLM 请求超时 |
 | `DIARAG_LLM_MAX_TOKENS` | `1200` | 单次回答最大 token |
 
-`.env` 会在导入配置时自动加载（不覆盖已有环境变量），修改后重启服务生效。
+`.env` 会在导入配置时自动加载（不覆盖已有环境变量），修改后重启服务生效。页面保存的 `data/llm_config.json` 优先级更高，保存后立即生效、无需重启。
 
 ## API
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/import` | 上传 zip/json（multipart: `file`, `source`, `user_id`） |
+| POST | `/api/import` | 上传 zip/json（multipart: `file`, `source`=`auto`/`chatgpt`/`grok`, `user_id`），自动识别来源 |
 | GET | `/api/imports/{job_id}` | 导入任务状态与报告 |
 | GET | `/api/imports` | 最近导入任务 |
 | GET | `/api/search?q=&limit=&source=` | 混合检索（不调用 LLM） |
-| GET | `/api/chat/config` | LLM 配置状态（不返回 key） |
+| GET | `/api/chat/config` | LLM 配置状态（厂商 / 模型 / 来源，不返回 key） |
+| GET | `/api/llm/providers` | 预设厂商列表（名称、Base URL、建议模型） |
+| GET | `/api/llm/config` | 当前 LLM 配置（key 只返回掩码） |
+| POST | `/api/llm/test` | 测试连通性（`provider` / `base_url` / `model` / `api_key`） |
+| POST | `/api/llm/config` | 保存并热替换 LLM 配置 |
 | POST | `/api/chat` | 知识库问答（`question`, `session_id`, `top_k`, `use_memory`） |
 | POST | `/api/sessions` | 创建短期记忆会话 |
 | GET | `/api/sessions?limit=` | 最近会话列表（首条提问、轮数、最后活跃时间） |
@@ -247,7 +292,7 @@ recency = exp(-days_since_access / (30 × strength))
 | `save_qa(question, answer, session_id?, title?)` | 把一轮问答写进知识库（切片 + 嵌入）和答案缓存 |
 | `save_turn(role, content, session_id?)` | 只写短期会话记忆 |
 | `feedback(cache_id, helpful)` | 校正缓存条目 |
-| `import_history(path, source)` | 导入本机上的 ChatGPT/Claude 导出文件 |
+| `import_history(path, source)` | 导入本机上的 ChatGPT / Grok 导出文件（自动识别来源） |
 | `stats()` | 知识库与缓存统计 |
 
 为了少花 token，做了三件事：
@@ -324,16 +369,21 @@ src/diarag/
 ├── memory.py          # 长短期记忆
 ├── cache.py           # 答案缓存（命中 / 晋升 / 反馈）
 ├── llm.py             # OpenAI 兼容 LLM 客户端
+├── llm_config.py      # 厂商预设 + 本机 LLM 配置（页面优先，回退 .env）
 ├── chat.py            # RAG 问答编排
 ├── mcp_server.py      # MCP stdio server（工具封装）
 ├── cli.py             # 命令行
 ├── ingest/
 │   ├── chatgpt.py     # ChatGPT 导出解析（单文件 + 分片）
-│   └── importer.py    # 幂等导入 + 索引写入
+│   ├── grok.py        # Grok 导出解析（prod-grok-backend.json）
+│   └── importer.py    # 自动识别来源 + 幂等导入 + 索引写入
 └── api/
     └── main.py        # FastAPI
 index/
-└── index.html         # 前端单页
+├── index.html         # 问答 / 检索 / 历史会话 / 模型设置
+├── import.html        # 导入数据与任务进度
+├── style.css          # 两页共用样式
+└── common.js          # 两页共用工具（统计刷新等）
 ```
 
 ## 测试
@@ -342,11 +392,11 @@ index/
 pytest
 ```
 
-覆盖：分支裁剪、新旧导出格式、幂等导入、工具/隐藏消息过滤、切片、检索、过滤、记忆整合/强化/遗忘、RAG 问答 prompt、缓存回填/阈值/晋升/反馈、MCP `recall` 命中与未命中回退、上传与问答 API。
+覆盖：分支裁剪、新旧导出格式、幂等导入、工具/隐藏消息过滤、切片、检索、过滤、记忆整合/强化/遗忘、RAG 问答 prompt、缓存回填/阈值/晋升/反馈、MCP `recall` 命中与未命中回退、LLM 配置存储/掩码/厂商切换/连通性测试、上传与问答 API。
 
 ## 下一步
 
 1. **写回闭环**：Claude Code hook 在会话结束时自动调用 `save_qa`；Trae 等没有 hook 的客户端用规则让模型在回答后写回
-2. **其他来源**：Claude、Gemini Takeout、Grok、通用 JSON/Markdown 导入器
+2. **其他来源**：Claude、Gemini Takeout、通用 JSON/Markdown 导入器
 3. **多用户**：认证 + 行级隔离（当前数据表已带 `user_id`，但应用层未做鉴权）+ pgvector
 4. **分发**：发布 pip 包，数据目录默认改为 `~/.diarag`

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
+import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,11 @@ from .chatgpt import (
     ExportFormatError,
     iter_export_conversations,
     parse_conversation,
+)
+from .grok import (
+    GROK_BACKEND_JSON,
+    iter_grok_conversations,
+    parse_grok_conversation,
 )
 
 ProgressFn = Callable[["ImportReport"], None]
@@ -35,6 +42,45 @@ def _stable_id(*parts: object) -> str:
     return digest.hexdigest()[:32]
 
 
+_CHATGPT_FILE_RE = re.compile(r"^conversations(?:-\d+)?\.json$")
+
+
+def detect_export_source(path: str | Path) -> str | None:
+    """根据文件内容判断是 ChatGPT 还是 Grok 导出，判断不了返回 None。"""
+    p = Path(path)
+    if not p.exists():
+        return None
+    suffix = p.suffix.lower()
+    if suffix == ".zip":
+        try:
+            with zipfile.ZipFile(p) as zf:
+                leaves = {
+                    info.filename.rsplit("/", 1)[-1]
+                    for info in zf.infolist()
+                    if not info.is_dir()
+                }
+        except (OSError, zipfile.BadZipFile):
+            return None
+        if GROK_BACKEND_JSON in leaves:
+            return "grok"
+        if "conversations.json" in leaves or any(
+            _CHATGPT_FILE_RE.match(name) for name in leaves
+        ):
+            return "chatgpt"
+        return None
+    if suffix == ".json":
+        try:
+            with p.open("rb") as handle:
+                head = handle.read(65536).lstrip(b"\xef\xbb\xbf \t\r\n")
+        except OSError:
+            return None
+        if head.startswith(b"{"):
+            return "grok" if b'"conversations"' in head else None
+        if head.startswith(b"["):
+            return "chatgpt"
+    return None
+
+
 @dataclass
 class ImportReport:
     conversations_seen: int = 0
@@ -46,6 +92,7 @@ class ImportReport:
     errors: list[str] = field(default_factory=list)
     duration_sec: float = 0.0
     finished_at: str | None = None
+    source: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -76,7 +123,7 @@ class Importer:
         path: str | Path,
         *,
         user_id: str | None = None,
-        source: str = "chatgpt",
+        source: str = "auto",
         progress: ProgressFn | None = None,
     ) -> ImportReport:
         user = user_id or self.user_id
@@ -84,15 +131,39 @@ class Importer:
         started = time.perf_counter()
         imported_any = False
 
-        for raw in iter_export_conversations(path, max_json_bytes=self.max_json_bytes):
+        effective_source = (source or "auto").strip().lower() or "auto"
+        if effective_source != "grok":
+            detected = detect_export_source(path)
+            if detected is not None:
+                effective_source = detected
+        if effective_source == "grok":
+            raw_iter = iter_grok_conversations(
+                path, max_json_bytes=self.max_json_bytes
+            )
+            parser = parse_grok_conversation
+        else:
+            raw_iter = iter_export_conversations(
+                path, max_json_bytes=self.max_json_bytes
+            )
+            parser = parse_conversation
+        report.source = effective_source
+
+        for raw in raw_iter:
             report.conversations_seen += 1
-            label = raw.get("conversation_id") or raw.get("id") or "?"
+            label = (
+                raw.get("conversation_id")
+                or (raw.get("conversation") or {}).get("id")
+                or raw.get("id")
+                or "?"
+            )
             try:
-                conversation = parse_conversation(raw, source=source)
+                conversation = parser(raw, source=effective_source)
                 if not conversation.qa_pairs:
                     report.conversations_skipped += 1
                 else:
-                    chunk_count = self._store_conversation(conversation, user, source)
+                    chunk_count = self._store_conversation(
+                        conversation, user, effective_source
+                    )
                     if chunk_count is None:
                         report.conversations_skipped += 1
                     else:
@@ -120,7 +191,7 @@ class Importer:
         paths: list[str | Path],
         *,
         user_id: str | None = None,
-        source: str = "chatgpt",
+        source: str = "auto",
         progress: ProgressFn | None = None,
     ) -> ImportReport:
         total = ImportReport()
@@ -134,6 +205,10 @@ class Importer:
             total.qa_pairs += report.qa_pairs
             total.chunks += report.chunks
             total.errors.extend(report.errors)
+            if total.source is None:
+                total.source = report.source
+            elif report.source != total.source:
+                total.source = "mixed"
         total.duration_sec = round(time.perf_counter() - started, 3)
         total.finished_at = _now_iso()
         return total

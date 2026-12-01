@@ -12,7 +12,7 @@ from .ingest.importer import Importer
 from .memory import MemoryStore
 from .retrieve import Retriever
 
-INSTRUCTIONS = """DiaRAG 是用户自己的个人对话记忆库（导入的 ChatGPT / Claude 等历史 + 本机产生的问答）。
+INSTRUCTIONS = """DiaRAG 是用户自己的个人对话记忆库（导入的 ChatGPT / Grok / Claude 等历史 + 本机产生的问答）。
 
 最重要的一条：回答任何问题前，先调用 recall(question)。它会在服务端完成“先查缓存，未命中再检索”，
 你不需要再调用其他检索工具，也不要为了确认而联网搜索。
@@ -26,7 +26,7 @@ INSTRUCTIONS = """DiaRAG 是用户自己的个人对话记忆库（导入的 Cha
 - feedback(cache_id, helpful=false)：用户纠正历史答案时调用，避免下次继续命中错误答案。
 - save_qa(question, answer)：把一轮有价值的问答写回知识库和缓存（之后可被 recall 命中）。
 - save_turn(role, content)：只写短期会话记忆。
-- import_history(path)：导入本机上的 ChatGPT/Claude 导出文件。
+- import_history(path)：导入本机上的 ChatGPT / Grok 导出文件。
 """
 
 _MAX_ANSWER_CHARS = 8000
@@ -372,7 +372,7 @@ class DiaRAGTools:
 
     # -------------------------------------------------------------- import
 
-    def import_history(self, path: str, source: str = "chatgpt") -> dict:
+    def import_history(self, path: str, source: str = "auto") -> dict:
         target = Path(path or "").expanduser()
         if not target.is_absolute():
             target = (Path.cwd() / target).resolve()
@@ -445,8 +445,8 @@ def build_server(settings: Settings | None = None):  # noqa: ANN201
         return tools.feedback(cache_id, helpful)
 
     @server.tool()
-    def import_history(path: str, source: str = "chatgpt") -> dict:
-        """导入本机上的 ChatGPT/Claude 导出文件（.zip 或 .json）。大文件可能耗时较久。"""
+    def import_history(path: str, source: str = "auto") -> dict:
+        """导入本机上的 ChatGPT / Grok 导出文件（.zip 或 .json，自动识别来源）。"""
         return tools.import_history(path, source=source)
 
     @server.tool()

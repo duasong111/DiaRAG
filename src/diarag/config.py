@@ -46,6 +46,8 @@ class Settings:
     max_json_bytes: int
     host: str
     port: int
+    # fastembed/ONNX 线程数；0 = 自动（min(16, CPU 核数)）
+    embed_threads: int = 0
     # LLM（默认读取 .env 中的 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL_ID）
     llm_api_key: str = ""
     llm_base_url: str = "https://api.deepseek.com"
@@ -77,6 +79,7 @@ class Settings:
             max_json_bytes=_env_int("DIARAG_MAX_JSON_MB", 4096) * 1024 * 1024,
             host=_env("DIARAG_HOST", "127.0.0.1"),
             port=_env_int("DIARAG_PORT", 8000),
+            embed_threads=_env_int("DIARAG_EMBED_THREADS", 0),
             llm_api_key=_env("DIARAG_LLM_API_KEY", _env("LLM_API_KEY", "")).strip(),
             llm_base_url=_env("DIARAG_LLM_BASE_URL", _env("LLM_BASE_URL", "https://api.deepseek.com")).strip(),
             llm_model=_env("DIARAG_LLM_MODEL", _env("LLM_MODEL_ID", "deepseek-chat")).strip(),

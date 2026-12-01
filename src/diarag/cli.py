@@ -188,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     imp = sub.add_parser("import", help="导入 ChatGPT 导出（zip 或 conversations.json）")
     imp.add_argument("paths", nargs="+")
     imp.add_argument("--user")
-    imp.add_argument("--source", default="chatgpt")
+    imp.add_argument("--source", default="auto", help="chatgpt / grok / auto")
     imp.set_defaults(func=cmd_import)
 
     search = sub.add_parser("search", help="检索历史对话")

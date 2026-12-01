@@ -12,6 +12,7 @@ from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ..cache import AnswerCache
@@ -21,6 +22,15 @@ from ..db import Database
 from ..embedder import get_embedder
 from ..ingest.importer import Importer
 from ..llm import ChatLLM, LLMError
+from ..llm_config import (
+    LLMConfig,
+    LLMConfigStore,
+    PROVIDERS,
+    build_chat_llm,
+    infer_provider,
+    merge_config,
+    validate_config,
+)
 from ..memory import MemoryStore
 from ..retrieve import Retriever
 
@@ -67,6 +77,15 @@ class CacheFeedback(BaseModel):
     helpful: bool
 
 
+class LLMConfigPayload(BaseModel):
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    timeout_sec: float | None = Field(default=None, gt=0, le=600)
+    max_tokens: int | None = Field(default=None, ge=64, le=32000)
+
+
 # ---------------------------------------------------------------- jobs
 
 
@@ -89,6 +108,7 @@ def _update_job(
     status: str | None = None,
     message: str | None = None,
     report: dict | None = None,
+    source: str | None = None,
     finished: bool = False,
 ) -> None:
     assignments: list[str] = []
@@ -102,6 +122,9 @@ def _update_job(
     if report is not None:
         assignments.append("report_json = ?")
         params.append(json.dumps(report, ensure_ascii=False))
+    if source is not None:
+        assignments.append("source = ?")
+        params.append(source)
     if finished:
         assignments.append("finished_at = ?")
         params.append(_now_iso())
@@ -117,7 +140,7 @@ def _update_job(
 def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, source: str) -> None:
     db = Database(settings.db_path)
     try:
-        _update_job(db, job_id, status="running", message="解析 conversations.json…")
+        _update_job(db, job_id, status="running", message="解析导出文件…")
         embedder = get_embedder(settings)
         importer = Importer(
             db,
@@ -137,7 +160,8 @@ def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, so
                     status="running",
                     message=(
                         f"已处理 {report.conversations_seen} 个会话，"
-                        f"已导入 {report.conversations_imported} 个"
+                        f"已导入 {report.conversations_imported} 个，"
+                        f"{report.chunks} 个片段"
                     ),
                 )
 
@@ -145,7 +169,8 @@ def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, so
             path, user_id=user_id, source=source, progress=progress
         )
         message = (
-            f"导入完成：新增 {report.conversations_imported} 个会话，"
+            f"导入完成（{report.source or source}）："
+            f"新增 {report.conversations_imported} 个会话，"
             f"跳过 {report.conversations_skipped} 个，"
             f"{report.qa_pairs} 轮问答，{report.chunks} 个片段"
         )
@@ -157,6 +182,7 @@ def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, so
             status="success",
             message=message,
             report=report.to_dict(),
+            source=report.source,
             finished=True,
         )
     except Exception as exc:  # noqa: BLE001 - 后台任务必须把错误写回任务记录
@@ -187,13 +213,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             user_id=settings.user_id,
             short_term_ttl_hours=settings.short_term_ttl_hours,
         )
-        app.state.llm = ChatLLM(
-            api_key=settings.llm_api_key,
+        env_config = LLMConfig(
+            provider=infer_provider(settings.llm_base_url),
             base_url=settings.llm_base_url,
             model=settings.llm_model,
+            api_key=settings.llm_api_key,
             timeout_sec=settings.llm_timeout_sec,
             max_tokens=settings.llm_max_tokens,
         )
+        app.state.llm_config_store = LLMConfigStore(
+            settings.data_dir / "llm_config.json", fallback=env_config
+        )
+        app.state.llm = build_chat_llm(app.state.llm_config_store.load())
         app.state.cache = AnswerCache(
             app.state.db, app.state.embedder, user_id=settings.user_id
         )
@@ -206,12 +237,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="DiaRAG", version="0.1.0", lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     # ------------------------------------------------------------- pages
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/import", include_in_schema=False)
+    def import_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "import.html")
 
     @app.get("/api/health")
     def health(request: Request) -> dict:
@@ -224,14 +260,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def upload_export(
         request: Request,
         file: UploadFile = File(...),
-        source: str = Form("chatgpt"),
+        source: str = Form("auto"),
         user_id: str | None = Form(None),
     ) -> dict:
         state = request.app.state
         settings: Settings = state.settings
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
-            raise HTTPException(status_code=400, detail="仅支持 .zip（ChatGPT 导出）或 .json")
+            raise HTTPException(
+                status_code=400, detail="仅支持 .zip 或 .json（ChatGPT / Grok 导出）"
+            )
 
         settings.upload_dir.mkdir(parents=True, exist_ok=True)
         dest = settings.upload_dir / f"{uuid.uuid4().hex}{suffix}"
@@ -306,15 +344,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hits = request.app.state.retriever.search(q, limit=limit, source=source)
         return {"query": q, "count": len(hits), "hits": [asdict(hit) for hit in hits]}
 
+    # --------------------------------------------------------------- llm
+
+    @app.get("/api/llm/providers")
+    def llm_providers() -> dict:
+        return {"providers": PROVIDERS}
+
+    @app.get("/api/llm/config")
+    def llm_config_get(request: Request) -> dict:
+        return request.app.state.llm_config_store.public()
+
+    @app.post("/api/llm/test")
+    def llm_config_test(request: Request, payload: LLMConfigPayload) -> dict:
+        store: LLMConfigStore = request.app.state.llm_config_store
+        try:
+            config = merge_config(store.load(), **payload.model_dump())
+            validate_config(config)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            result = build_chat_llm(config).test_connection()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        result["config"] = store.public(config)
+        return result
+
+    @app.post("/api/llm/config")
+    def llm_config_save(request: Request, payload: LLMConfigPayload) -> dict:
+        state = request.app.state
+        store: LLMConfigStore = state.llm_config_store
+        try:
+            config = merge_config(store.load(), **payload.model_dump())
+            saved = store.save(config)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        llm = build_chat_llm(saved)
+        state.llm = llm
+        state.chat.llm = llm
+        return store.public(saved)
+
     # --------------------------------------------------------------- chat
 
     @app.get("/api/chat/config")
     def chat_config(request: Request) -> dict:
         llm: ChatLLM = request.app.state.llm
+        public = request.app.state.llm_config_store.public()
         return {
             "configured": llm.configured,
+            "provider": public["provider"],
+            "provider_name": public["provider_name"],
             "model": llm.model,
             "base_url": llm.base_url,
+            "source": public["source"],
+            "api_key_set": public["api_key_set"],
         }
 
     @app.post("/api/chat")
