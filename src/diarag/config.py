@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# 读取项目根目录 .env（不覆盖已存在的环境变量）
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+
+
+def _env(name: str, default: str) -> str:
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    db_path: Path
+    upload_dir: Path
+    model_cache_dir: Path
+    embed_provider: str
+    embed_model: str
+    query_prefix: str
+    user_id: str
+    short_term_ttl_hours: float
+    max_upload_bytes: int
+    max_json_bytes: int
+    host: str
+    port: int
+    # LLM（默认读取 .env 中的 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL_ID）
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_model: str = "deepseek-chat"
+    llm_timeout_sec: float = 90.0
+    llm_max_tokens: int = 1200
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        data_dir = Path(_env("DIARAG_DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser().resolve()
+        db_path = Path(_env("DIARAG_DB_PATH", str(data_dir / "diarag.db"))).expanduser().resolve()
+        upload_dir = Path(_env("DIARAG_UPLOAD_DIR", str(data_dir / "uploads"))).expanduser().resolve()
+        model_cache_dir = Path(
+            _env("DIARAG_MODEL_CACHE_DIR", str(data_dir / "models"))
+        ).expanduser().resolve()
+        return cls(
+            data_dir=data_dir,
+            db_path=db_path,
+            upload_dir=upload_dir,
+            model_cache_dir=model_cache_dir,
+            # auto: fastembed -> sentence-transformers -> hash（离线兜底）
+            embed_provider=_env("DIARAG_EMBED_PROVIDER", "auto").strip().lower(),
+            embed_model=_env("DIARAG_EMBED_MODEL", "BAAI/bge-small-zh-v1.5").strip(),
+            query_prefix=_env("DIARAG_QUERY_PREFIX", ""),
+            user_id=_env("DIARAG_USER_ID", "local").strip(),
+            short_term_ttl_hours=_env_float("DIARAG_SHORT_TERM_TTL_HOURS", 24.0),
+            max_upload_bytes=_env_int("DIARAG_MAX_UPLOAD_MB", 2048) * 1024 * 1024,
+            # conversations.json 解压后的上限，防 zip 炸弹
+            max_json_bytes=_env_int("DIARAG_MAX_JSON_MB", 4096) * 1024 * 1024,
+            host=_env("DIARAG_HOST", "127.0.0.1"),
+            port=_env_int("DIARAG_PORT", 8000),
+            llm_api_key=_env("DIARAG_LLM_API_KEY", _env("LLM_API_KEY", "")).strip(),
+            llm_base_url=_env("DIARAG_LLM_BASE_URL", _env("LLM_BASE_URL", "https://api.deepseek.com")).strip(),
+            llm_model=_env("DIARAG_LLM_MODEL", _env("LLM_MODEL_ID", "deepseek-chat")).strip(),
+            llm_timeout_sec=_env_float("DIARAG_LLM_TIMEOUT_SEC", 90.0),
+            llm_max_tokens=_env_int("DIARAG_LLM_MAX_TOKENS", 1200),
+        )

@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DiaRAG · 对话记忆库</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --text: #1b1f24;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #0f766e;
+      --accent-soft: #ecfdf5;
+      --danger: #b91c1c;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+      line-height: 1.6;
+    }
+    .wrap { flex: 1; min-width: 0; max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
+    .layout { display: flex; gap: 24px; max-width: 1260px; margin: 0 auto; padding: 0 20px; align-items: flex-start; }
+
+    /* 左侧历史会话 */
+    .sidebar {
+      width: 250px; flex: 0 0 250px; position: sticky; top: 0;
+      max-height: 100vh; overflow-y: auto; padding: 28px 0 24px;
+    }
+    .side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .side-title { font-size: 14px; font-weight: 650; }
+    button.small { font-size: 12px; padding: 5px 10px; }
+    .session-list { display: flex; flex-direction: column; gap: 6px; }
+    .session-item {
+      text-align: left; background: var(--panel); color: var(--text);
+      border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px;
+      cursor: pointer; font-weight: 500; line-height: 1.4;
+    }
+    .session-item:hover { border-color: #cbd5e1; }
+    .session-item.active { border-color: var(--accent); background: var(--accent-soft); }
+    .session-item .s-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .session-item .s-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .sidebar .empty.small { font-size: 12px; }
+    @media (max-width: 860px) {
+      .layout { flex-direction: column; padding: 0 14px; gap: 0; }
+      .sidebar { width: 100%; flex: none; position: static; max-height: 210px; padding: 16px 0 0; }
+      .wrap { width: 100%; padding: 16px 6px 60px; }
+    }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
+    h1 span { color: var(--accent); }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-size: 12px; color: var(--muted); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+    }
+    .badge.warn { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+    .stats { display: flex; gap: 18px; flex-wrap: wrap; margin: 14px 0 26px; }
+    .stat { font-size: 13px; color: var(--muted); }
+    .stat b { display: block; font-size: 20px; color: var(--text); font-weight: 650; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 22px; margin-bottom: 22px;
+    }
+    h2 { font-size: 16px; margin: 0 0 4px; }
+    .hint { font-size: 13px; color: var(--muted); margin: 0 0 16px; }
+    .drop {
+      border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 26px 20px;
+      text-align: center; cursor: pointer; transition: 0.15s;
+      background: #fbfcfd;
+    }
+    .drop:hover, .drop.drag { border-color: var(--accent); background: var(--accent-soft); }
+    .drop strong { color: var(--accent); }
+    .drop input { display: none; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+    button {
+      font: inherit; border: 0; border-radius: 10px; padding: 9px 16px;
+      background: var(--accent); color: white; cursor: pointer; font-weight: 600;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.ghost { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+    .status { font-size: 13px; color: var(--muted); }
+    .status.error { color: var(--danger); }
+
+    /* chat */
+    .chat {
+      display: flex; flex-direction: column; gap: 14px;
+      max-height: 520px; overflow-y: auto; padding: 6px 4px 12px;
+    }
+    .msg { display: flex; flex-direction: column; align-items: flex-start; }
+    .msg.user { align-items: flex-end; }
+    .bubble {
+      max-width: 86%; padding: 10px 14px; border-radius: 12px;
+      font-size: 14px; white-space: pre-wrap; word-break: break-word;
+      background: #f1f5f9; border: 1px solid var(--line); border-bottom-left-radius: 4px;
+    }
+    .msg.user .bubble {
+      background: var(--accent); color: #fff; border-color: var(--accent);
+      border-radius: 12px; border-bottom-right-radius: 4px;
+    }
+    .msg.pending .bubble { color: var(--muted); font-style: italic; }
+    .cache-badge {
+      margin-top: 6px; font-size: 12px; color: var(--accent);
+      background: var(--accent-soft); border: 1px solid #d1fae5;
+      border-radius: 999px; padding: 2px 10px;
+    }
+    .cache-badge.weak { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+    .history-question {
+      max-width: 86%; margin-top: 6px; font-size: 12px; color: var(--muted);
+      padding: 6px 10px; border-left: 2px solid #fde68a; background: #fffdf5;
+      border-radius: 0 8px 8px 0; white-space: pre-wrap; word-break: break-word;
+    }
+    .history-question b { color: var(--text); font-weight: 600; }
+    .feedback { display: flex; gap: 8px; margin-top: 6px; }
+    .feedback button { font-size: 12px; padding: 4px 10px; }
+    .sources { max-width: 86%; margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .sources summary { cursor: pointer; user-select: none; }
+    .src-item {
+      margin-top: 6px; padding-left: 9px; border-left: 2px solid var(--line);
+      white-space: pre-wrap;
+    }
+    .src-item b { color: var(--text); font-weight: 600; }
+    .chatbar { display: flex; gap: 10px; align-items: flex-end; margin-top: 8px; }
+    .chatbar textarea {
+      flex: 1; font: inherit; font-size: 14px; padding: 10px 14px;
+      border-radius: 10px; border: 1px solid var(--line); background: #fbfcfd;
+      outline: none; resize: vertical; min-height: 44px; max-height: 140px;
+    }
+    .chatbar textarea:focus { border-color: var(--accent); }
+
+    /* search */
+    .searchbar { display: flex; gap: 10px; }
+    .searchbar input {
+      flex: 1; font: inherit; padding: 11px 14px; border-radius: 10px;
+      border: 1px solid var(--line); background: #fbfcfd; outline: none;
+    }
+    .searchbar input:focus { border-color: var(--accent); }
+    .results { margin-top: 18px; display: grid; gap: 12px; }
+    .hit {
+      border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+      background: #fcfdfe;
+    }
+    .hit .meta { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .hit .title { font-weight: 650; color: var(--text); }
+    .hit .text { white-space: pre-wrap; font-size: 14px; color: #333b45; }
+    .empty { color: var(--muted); font-size: 14px; padding: 12px 0; }
+    .jobs { margin-top: 16px; display: grid; gap: 8px; }
+    .job { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 8px; }
+    .job .ok { color: var(--accent); }
+    .job .fail { color: var(--danger); }
+
+    /* 富文本回答 */
+    .bubble.rich { white-space: normal; }
+    .bubble.rich > :first-child { margin-top: 0; }
+    .bubble.rich > :last-child { margin-bottom: 0; }
+    .rich p { margin: 0 0 9px; }
+    .rich h1, .rich h2, .rich h3, .rich h4, .rich h5, .rich h6 {
+      margin: 14px 0 8px; line-height: 1.35; font-weight: 650;
+    }
+    .rich h1 { font-size: 20px; }
+    .rich h2 { font-size: 17px; border-bottom: 1px solid var(--line); padding-bottom: 5px; }
+    .rich h3 { font-size: 15px; }
+    .rich h4, .rich h5, .rich h6 { font-size: 14px; }
+    .rich ul, .rich ol { margin: 6px 0 10px; padding-left: 22px; }
+    .rich li { margin: 3px 0; }
+    .rich a { color: var(--accent); text-decoration: none; }
+    .rich a:hover { text-decoration: underline; }
+    .rich code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+      font-size: 12.5px; background: #eef2f7; border-radius: 5px; padding: 1px 5px;
+    }
+    .rich pre.code {
+      background: #0f172a; color: #e2e8f0; border-radius: 9px;
+      padding: 11px 13px; overflow-x: auto; margin: 8px 0 10px; line-height: 1.5;
+    }
+    .rich pre.code code { background: none; padding: 0; color: inherit; font-size: 12.5px; }
+    .rich blockquote {
+      margin: 8px 0; padding: 7px 12px; color: var(--muted);
+      background: #f8fafc; border-left: 3px solid #cbd5e1; border-radius: 0 8px 8px 0;
+    }
+    .rich hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+    .rich .table-wrap { overflow-x: auto; margin: 8px 0 10px; }
+    .rich table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    .rich th, .rich td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+    .rich th { background: #f8fafc; font-weight: 600; }
+    .rich .rich-box {
+      border: 1px solid var(--line); border-radius: 12px;
+      padding: 12px; margin: 8px 0; background: #fcfdfe;
+    }
+    .rich .rich-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .rich .rich-row > * { margin: 0; }
+    .rich .rich-badge {
+      display: inline-block; font-size: 12px; line-height: 1.7; white-space: nowrap;
+      border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line);
+      background: #f1f5f9; color: var(--muted); vertical-align: middle;
+    }
+    .rich .rich-badge.success { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+    .rich .rich-badge.warn { color: #92400e; background: #fffbeb; border-color: #fde68a; }
+    .rich .rich-badge.danger { color: var(--danger); background: #fef2f2; border-color: #fecaca; }
+    .rich .rich-badge.primary { color: var(--accent); background: var(--accent-soft); border-color: #d1fae5; }
+    .rich .rich-caption { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .rich .rich-text { vertical-align: middle; }
+    .rich .rich-text.xs { font-size: 12px; }
+    .rich .rich-text.sm { font-size: 13px; }
+    .rich .rich-text.lg { font-size: 15px; }
+    .rich .rich-text.muted { color: var(--muted); }
+    .rich .rich-text.success { color: #047857; }
+    .rich .rich-text.danger { color: var(--danger); }
+    .rich .rich-text.primary { color: var(--accent); }
+    .rich .rich-icon { display: inline-block; line-height: 1; vertical-align: middle; }
+    .rich .rich-icon.muted { color: var(--muted); }
+    .rich .rich-icon.success { color: #059669; }
+    .rich .rich-icon.danger { color: var(--danger); }
+    .rich .rich-icon.warn { color: #d97706; }
+    .rich .rich-icon.primary { color: var(--accent); }
+    .rich .rich-image {
+      display: inline-flex; align-items: center; font-size: 12px; color: var(--muted);
+      background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 2px 8px;
+    }
+    .rich .rich-link { font-size: 12px; }
+    .hit .text.rich { white-space: normal; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 40px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="side-head">
+        <span class="side-title">历史对话</span>
+        <button class="ghost small" id="newChatBtn" type="button">新对话</button>
+      </div>
+      <div class="session-list" id="sessionList">
+        <div class="empty small">暂无对话</div>
+      </div>
+    </aside>
+    <main class="wrap">
+    <header>
+      <h1>Dia<span>RAG</span></h1>
+      <div class="badges">
+        <span class="badge" id="embedder">embedding: …</span>
+        <span class="badge" id="llmBadge">LLM: …</span>
+      </div>
+    </header>
+
+    <div class="stats" id="stats"></div>
+
+    <section class="panel">
+      <h2>导入 ChatGPT 聊天记录</h2>
+      <p class="hint">上传 ChatGPT 导出的 zip（旧版 conversations.json 或新版 conversations-*.json 分片都支持）。重复导入会自动跳过未变化的会话。</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".zip,.json" />
+        <div id="dropText">点击选择，或把 <strong>.zip</strong> 拖到这里</div>
+      </label>
+      <div class="row">
+        <button id="uploadBtn" disabled>开始导入</button>
+        <span class="status" id="importStatus"></span>
+      </div>
+      <div class="jobs" id="jobs"></div>
+    </section>
+
+    <section class="panel">
+      <h2>知识库问答</h2>
+      <p class="hint">回答会先检索你的历史对话与长期记忆，再交给 DeepSeek 生成，并标注引用来源。</p>
+      <div class="chat" id="chat">
+        <div class="msg assistant">
+          <div class="bubble">你好，我是 DiaRAG。先导入 ChatGPT 聊天记录，然后可以直接问我与历史对话相关的问题。</div>
+        </div>
+      </div>
+      <form class="chatbar" id="chatForm">
+        <textarea id="chatInput" rows="1" placeholder="问点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button id="chatBtn" type="submit">发送</button>
+      </form>
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <span class="status" id="cacheInfo"></span>
+        <div style="display: flex; gap: 8px;">
+          <button class="ghost" id="buildCacheBtn" type="button">构建 / 更新缓存</button>
+          <button class="ghost" id="consolidateBtn" type="button">存入长期记忆</button>
+        </div>
+      </div>
+      <div class="status" id="chatStatus"></div>
+    </section>
+
+    <section class="panel">
+      <h2>检索历史对话</h2>
+      <p class="hint">只做检索、不调用 LLM，用于检查知识库里到底存了什么。</p>
+      <form class="searchbar" id="searchForm">
+        <input id="query" placeholder="例如：FastAPI 怎么部署？" autocomplete="off" />
+        <button type="submit">搜索</button>
+      </form>
+      <div class="results" id="results"></div>
+    </section>
+
+    <footer>DiaRAG · 本地优先 · 数据保存在你自己的 SQLite 里</footer>
+    </main>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let selectedFile = null;
+    let sessionId = localStorage.getItem("diarag_session") || null;
+    let sessions = [];
+
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    /* ---------------- 富文本渲染 ----------------
+       先整体转义，再按受限语法生成 HTML。
+       支持 Markdown（标题/列表/表格/代码块/粗体/链接…）和
+       <box> <row> <badge> <caption> <text> <icon> <Link> <AsyncImage> 组件。 */
+
+    const RICH_TAGS = new Set(["box", "row", "badge", "caption", "text", "icon", "link", "asyncimage"]);
+    const COLOR_CLASS = {
+      success: "success", green: "success", danger: "danger", red: "danger",
+      warning: "warn", amber: "warn", warn: "warn",
+      secondary: "muted", muted: "muted", primary: "primary", accent: "primary"
+    };
+    const SIZE_CLASS = { xs: "xs", sm: "sm", base: "", md: "", lg: "lg", xl: "lg", "2xl": "lg" };
+    const ICON_SIZES = { xs: 12, sm: 14, md: 16, lg: 20, xl: 28, "2xl": 36 };
+    const ICON_GLYPHS = {
+      "file-text": "📄", file: "📄", "arrow-down": "↓", "arrow-up": "↑", "arrow-right": "→",
+      "arrow-left": "←", database: "🗄️", check: "✓", "check-circle": "✅", x: "✕",
+      search: "🔎", book: "📚", sparkles: "✨", code: "⌨️", image: "🖼️", link: "🔗",
+      info: "ℹ️", warning: "⚠️", "alert-triangle": "⚠️", lightbulb: "💡", cpu: "⚙️",
+      server: "🖥️", clipboard: "📋", rocket: "🚀", bolt: "⚡", zap: "⚡", folder: "📁",
+      user: "👤", clock: "🕒", star: "⭐", globe: "🌐", terminal: "⌨️"
+    };
+    const CSS_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[\d.%]+(\s*,\s*[\d.%]+){2,3}\s*\)|[a-zA-Z]{3,20})$/;
+    const SAFE_BORDER_RE = /^[0-9a-zA-Z#().,%\s]+$/;
+    let RICH_FENCES = [];
+
+    const SEMANTIC_COLORS = new Set(["success", "green", "danger", "red", "warning", "amber", "warn", "secondary", "muted", "primary", "accent"]);
+
+    function cssColor(value) {
+      const text = String(value ?? "").trim();
+      if (!text || SEMANTIC_COLORS.has(text.toLowerCase())) return "";
+      return CSS_COLOR_RE.test(text) ? text : "";
+    }
+
+    function spacingValue(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return "";
+      if (/^\d+(\.\d+)?$/.test(text)) return `${Number(text) * 4}px`;
+      return /^\d+(\.\d+)?(px|rem|em)$/.test(text) ? text : "";
+    }
+
+    function radiusValue(value) {
+      const map = { sm: "6px", md: "10px", lg: "14px", xl: "18px", full: "999px" };
+      const text = String(value ?? "").trim().toLowerCase();
+      if (!text) return "";
+      if (map[text]) return map[text];
+      if (/^\d+(\.\d+)?$/.test(text)) return `${Number(text) * 4}px`;
+      return /^\d+(\.\d+)?(px|rem|em|%)$/.test(text) ? text : "";
+    }
+
+    function borderValue(value) {
+      const text = String(value ?? "").trim();
+      if (!text) return "";
+      if (text.startsWith("{")) {
+        const size = text.match(/size\s*:\s*(\d+)/);
+        const color = text.match(/color\s*:\s*["']?([^"',}]+)/);
+        const width = size ? Number(size[1]) : 1;
+        return `${width}px solid ${cssColor(color && color[1]) || "var(--line)"}`;
+      }
+      return SAFE_BORDER_RE.test(text) ? text : "";
+    }
+
+    function styleValue(styles) {
+      return styles.filter(Boolean).join(";");
+    }
+
+    function parseRichAttrs(text) {
+      const attrs = {};
+      if (!text) return attrs;
+      const re = /([A-Za-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{((?:[^{}]|\{[^{}]*\})*)\})/g;
+      let match;
+      while ((match = re.exec(text))) {
+        attrs[match[1].toLowerCase()] =
+          match[2] !== undefined ? match[2] : match[3] !== undefined ? match[3] : match[4];
+      }
+      return attrs;
+    }
+
+    function splitRich(raw) {
+      const root = [];
+      const stack = [{ tag: null, attrs: {}, children: root }];
+      const re = /<\s*(\/?)\s*([A-Za-z][\w-]*)((?:\s+[^<>]*?)?)\s*(\/?)>/g;
+      let last = 0, match;
+      while ((match = re.exec(raw))) {
+        const tag = match[2].toLowerCase();
+        if (!RICH_TAGS.has(tag)) continue; // 未知标签保留为普通文本
+        const top = stack[stack.length - 1];
+        if (match.index > last) top.children.push({ type: "text", text: raw.slice(last, match.index) });
+        last = re.lastIndex;
+        if (match[1]) {
+          for (let i = stack.length - 1; i > 0; i--) {
+            if (stack[i].tag === tag) { stack.length = i; break; }
+          }
+          continue;
+        }
+        const node = { type: "element", tag, attrs: parseRichAttrs(match[3]), children: [] };
+        top.children.push(node);
+        if (!match[4] && tag !== "icon" && tag !== "asyncimage") stack.push(node);
+      }
+      const tail = raw.slice(last);
+      if (tail) stack[stack.length - 1].children.push({ type: "text", text: tail });
+      return root;
+    }
+
+    function flattenRich(nodes) {
+      return nodes.map((node) => (node.type === "text" ? node.text : flattenRich(node.children))).join("");
+    }
+
+    function mdInline(raw) {
+      let text = esc(raw);
+      const codes = [];
+      text = text.replace(/`([^`\n]+)`/g, (_, code) => {
+        codes.push(code);
+        return `\u0000${codes.length - 1}\u0000`;
+      });
+      text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+      text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+      text = text.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+      text = text.replace(
+        /\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+      );
+      text = text.replace(/\u0000(\d+)\u0000/g, (_, index) => `<code>${codes[Number(index)]}</code>`);
+      text = text.replace(/\u0000FENCE(\d+)\u0000/g, (_, index) => {
+        const fence = RICH_FENCES[Number(index)];
+        return fence ? `<code>${esc(fence.body)}</code>` : "";
+      });
+      return text;
+    }
+
+    function splitTableRow(line) {
+      return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+    }
+
+    function mdBlocks(raw) {
+      const lines = String(raw ?? "").replace(/\r\n?/g, "\n").split("\n");
+      const out = [];
+      let para = [];
+      let index = 0;
+      const flush = () => {
+        if (!para.length) return;
+        out.push(`<p>${para.map(mdInline).join("<br>")}</p>`);
+        para = [];
+      };
+
+      while (index < lines.length) {
+        const line = lines[index];
+
+        const fenceToken = line.trim().match(/^\u0000FENCE(\d+)\u0000$/);
+        if (fenceToken) {
+          flush();
+          const fence = RICH_FENCES[Number(fenceToken[1])] || { lang: "", body: "" };
+          const langAttr = fence.lang ? ` data-lang="${esc(fence.lang)}"` : "";
+          out.push(`<pre class="code"><code${langAttr}>${esc(fence.body)}</code></pre>`);
+          index++;
+          continue;
+        }
+
+        if (!line.trim()) { flush(); index++; continue; }
+
+        const heading = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
+        if (heading) {
+          flush();
+          const level = heading[1].length;
+          out.push(`<h${level}>${mdInline(heading[2])}</h${level}>`);
+          index++;
+          continue;
+        }
+
+        if (/^\s*((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})$/.test(line)) {
+          flush(); out.push("<hr>"); index++; continue;
+        }
+
+        if (/^\s*>/.test(line)) {
+          flush();
+          const buf = [];
+          while (index < lines.length && /^\s*>/.test(lines[index])) {
+            buf.push(lines[index].replace(/^\s*>\s?/, ""));
+            index++;
+          }
+          out.push(`<blockquote>${mdBlocks(buf.join("\n"))}</blockquote>`);
+          continue;
+        }
+
+        if (
+          /^\s*\|/.test(line) &&
+          index + 1 < lines.length &&
+          lines[index + 1].includes("-") &&
+          /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[index + 1])
+        ) {
+          flush();
+          const header = splitTableRow(line);
+          const aligns = splitTableRow(lines[index + 1]).map((cell) => {
+            const left = cell.startsWith(":");
+            const right = cell.endsWith(":");
+            return left && right ? "center" : right ? "right" : left ? "left" : "";
+          });
+          index += 2;
+          const rows = [];
+          while (index < lines.length && /^\s*\|/.test(lines[index])) {
+            rows.push(splitTableRow(lines[index]));
+            index++;
+          }
+          const cellStyle = (i) => (aligns[i] ? ` style="text-align:${aligns[i]}"` : "");
+          const thead = `<thead><tr>${header.map((cell, i) => `<th${cellStyle(i)}>${mdInline(cell)}</th>`).join("")}</tr></thead>`;
+          const tbody = rows.length
+            ? `<tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${cellStyle(i)}>${mdInline(cell)}</td>`).join("")}</tr>`).join("")}</tbody>`
+            : "";
+          out.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+          continue;
+        }
+
+        const listItem = line.match(/^\s*([-*+]|\d+\.)\s+(.*)$/);
+        if (listItem) {
+          flush();
+          const ordered = /\d/.test(listItem[1]);
+          const items = [];
+          while (index < lines.length) {
+            const item = lines[index].match(/^\s*([-*+]|\d+\.)\s+(.*)$/);
+            if (!item) break;
+            items.push(item[2]);
+            index++;
+          }
+          const tag = ordered ? "ol" : "ul";
+          out.push(`<${tag}>${items.map((item) => `<li>${mdInline(item)}</li>`).join("")}</${tag}>`);
+          continue;
+        }
+
+        para.push(line);
+        index++;
+      }
+      flush();
+      return out.join("");
+    }
+
+    function richStyle(attrs, isRow) {
+      const styles = [];
+      const background = cssColor(attrs.background);
+      if (background) styles.push(`background:${background}`);
+      const radius = radiusValue(attrs.radius);
+      if (radius) styles.push(`border-radius:${radius}`);
+      const border = borderValue(attrs.border);
+      if (border) styles.push(`border:${border}`);
+      const padding = spacingValue(attrs.padding);
+      if (padding) styles.push(`padding:${padding}`);
+      const gap = spacingValue(attrs.gap);
+      if (gap) styles.push(`gap:${gap}`);
+      const align = String(attrs.align || "").toLowerCase();
+      if (["left", "center", "right"].includes(align)) {
+        styles.push(isRow ? `justify-content:${align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start"}` : `text-align:${align}`);
+      }
+      const justify = String(attrs.justify || "").toLowerCase();
+      if (isRow && ["between", "center", "start", "end", "around"].includes(justify)) {
+        styles.push(`justify-content:${{ between: "space-between", around: "space-around", start: "flex-start", end: "flex-end" }[justify] || "center"}`);
+      }
+      return styleValue(styles);
+    }
+
+    function renderRichNodes(nodes, inline) {
+      return nodes.map((node) => {
+        if (node.type === "text") {
+          return inline
+            ? mdInline(node.text.replace(/\s*\n\s*/g, " "))
+            : mdBlocks(node.text);
+        }
+        return renderRichElement(node, inline);
+      }).join("");
+    }
+
+    function renderRichElement(node, inline) {
+      const attrs = node.attrs || {};
+      const colorClass = COLOR_CLASS[String(attrs.color || "").toLowerCase()] || "";
+      switch (node.tag) {
+        case "box": {
+          const style = richStyle(attrs, false);
+          return `<div class="rich-box"${style ? ` style="${esc(style)}"` : ""}>${renderRichNodes(node.children, false)}</div>`;
+        }
+        case "row": {
+          const style = richStyle(attrs, true);
+          return `<div class="rich-row"${style ? ` style="${esc(style)}"` : ""}>${renderRichNodes(node.children, true)}</div>`;
+        }
+        case "badge": {
+          return `<span class="rich-badge${colorClass ? " " + colorClass : ""}">${renderRichNodes(node.children, true)}</span>`;
+        }
+        case "caption":
+          return `<span class="rich-caption">${renderRichNodes(node.children, true)}</span>`;
+        case "text": {
+          const sizeClass = SIZE_CLASS[String(attrs.size || "").toLowerCase()] || "";
+          const classes = [sizeClass, colorClass].filter(Boolean).join(" ");
+          return `<span class="rich-text${classes ? " " + classes : ""}">${renderRichNodes(node.children, true)}</span>`;
+        }
+        case "icon": {
+          const glyph = ICON_GLYPHS[String(attrs.name || "").toLowerCase()] || "•";
+          const size = ICON_SIZES[String(attrs.size || "").toLowerCase()];
+          const color = cssColor(attrs.color);
+          const styles = [];
+          if (size) styles.push(`font-size:${size}px`);
+          if (color) styles.push(`color:${color}`);
+          return `<span class="rich-icon${colorClass ? " " + colorClass : ""}"${styles.length ? ` style="${esc(styleValue(styles))}"` : ""} aria-hidden="true">${glyph}</span>`;
+        }
+        case "link": {
+          const title = String(attrs.title || attrs.ref || attrs.url || "");
+          const url = String(attrs.url || "");
+          if (/^(https?:|mailto:)/i.test(url)) {
+            return `<a class="rich-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title || url)}</a>`;
+          }
+          return `<sup class="rich-link" title="来源 ${esc(title)}">[${esc(title)}]</sup>`;
+        }
+        case "asyncimage": {
+          const query = String(attrs.query || attrs.alt || "");
+          return `<span class="rich-image">🖼 ${esc(query)}</span>`;
+        }
+        default:
+          return renderRichNodes(node.children, inline);
+      }
+    }
+
+    function renderRich(raw) {
+      let text = String(raw ?? "").replace(/\r\n?/g, "\n");
+      RICH_FENCES = [];
+      text = text.replace(/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g, (_, lang, body) => {
+        RICH_FENCES.push({ lang: (lang || "").trim(), body: body.replace(/\n$/, "") });
+        return `\u0000FENCE${RICH_FENCES.length - 1}\u0000`;
+      });
+      return renderRichNodes(splitRich(text), false);
+    }
+
+    /* ---------------- upload ---------------- */
+
+    const drop = $("drop"), fileInput = $("file"), uploadBtn = $("uploadBtn");
+    const importStatus = $("importStatus");
+
+    drop.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
+    ["dragenter", "dragover"].forEach((evt) =>
+      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.add("drag"); })
+    );
+    ["dragleave", "drop"].forEach((evt) =>
+      drop.addEventListener(evt, (e) => { e.preventDefault(); drop.classList.remove("drag"); })
+    );
+    drop.addEventListener("drop", (e) => {
+      const f = e.dataTransfer.files?.[0];
+      if (f) { fileInput.files = e.dataTransfer.files; setFile(f); }
+    });
+
+    function setFile(file) {
+      selectedFile = file || null;
+      $("dropText").innerHTML = selectedFile
+        ? `已选择：<strong>${esc(selectedFile.name)}</strong>（${(selectedFile.size / 1048576).toFixed(2)} MB）`
+        : `点击选择，或把 <strong>.zip</strong> 拖到这里`;
+      uploadBtn.disabled = !selectedFile;
+    }
+
+    async function refreshStats() {
+      try {
+        const res = await fetch("/api/stats");
+        const data = await res.json();
+        const c = data.counts || {};
+        const mem = c.memories || {};
+        const cache = c.cache || {};
+        const longTerm = Object.entries(mem).filter(([k]) => k.startsWith("long_term")).reduce((a, [, v]) => a + v, 0);
+        const items = [
+          ["会话", c.conversations], ["问答", c.qa_pairs], ["片段", c.chunks],
+          ["短期记忆", c.session_turns], ["长期记忆", longTerm],
+          ["缓存", cache.total], ["缓存命中", cache.total_hits]
+        ];
+        $("stats").innerHTML = items.map(([label, value]) =>
+          `<div class="stat"><b>${esc(value ?? 0)}</b>${esc(label)}</div>`).join("");
+        $("embedder").textContent = `embedding: ${data.embedder || "?"}`;
+        if (cache.total !== undefined) {
+          const saved = cache.estimated_tokens_saved ?? 0;
+          $("cacheInfo").textContent =
+            `答案缓存 ${cache.total} 条 · 命中 ${cache.total_hits ?? 0} 次 · 约省 ${saved} tokens`;
+        }
+      } catch (err) { /* ignore */ }
+    }
+
+    async function refreshLlmConfig() {
+      try {
+        const res = await fetch("/api/chat/config");
+        const data = await res.json();
+        const badge = $("llmBadge");
+        if (data.configured) {
+          badge.textContent = `LLM: ${data.model}`;
+          badge.className = "badge";
+        } else {
+          badge.textContent = "LLM 未配置";
+          badge.className = "badge warn";
+          $("chatStatus").textContent = "未检测到 LLM_API_KEY，请检查 .env 后重启服务。";
+          $("chatStatus").className = "status error";
+        }
+      } catch (err) { /* ignore */ }
+    }
+
+    async function refreshJobs() {
+      try {
+        const res = await fetch("/api/imports?limit=5");
+        const data = await res.json();
+        const jobs = data.jobs || [];
+        if (!jobs.length) { $("jobs").innerHTML = ""; return; }
+        $("jobs").innerHTML = jobs.map((job) => {
+          const cls = job.status === "success" ? "ok" : job.status === "failed" ? "fail" : "";
+          const label = { queued: "排队", running: "处理中", success: "完成", failed: "失败" }[job.status] || job.status;
+          return `<div class="job"><span>${esc(job.filename || "导入任务")} · ${esc(job.message || "")}</span><span class="${cls}">${esc(label)}</span></div>`;
+        }).join("");
+      } catch (err) { /* ignore */ }
+    }
+
+    uploadBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      uploadBtn.disabled = true;
+      importStatus.className = "status";
+      importStatus.textContent = "上传中…";
+      const form = new FormData();
+      form.append("file", selectedFile);
+      form.append("source", "chatgpt");
+      try {
+        const res = await fetch("/api/import", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "上传失败");
+        importStatus.textContent = "已进入导入队列…";
+        pollJob(data.job_id);
+        refreshJobs();
+      } catch (err) {
+        importStatus.className = "status error";
+        importStatus.textContent = err.message;
+        uploadBtn.disabled = false;
+      }
+    });
+
+    async function pollJob(jobId) {
+      try {
+        const res = await fetch(`/api/imports/${jobId}`);
+        const job = await res.json();
+        importStatus.className = job.status === "failed" ? "status error" : "status";
+        importStatus.textContent = job.message || job.status;
+        if (job.status === "success" || job.status === "failed") {
+          uploadBtn.disabled = false;
+          refreshStats();
+          refreshJobs();
+          return;
+        }
+        setTimeout(() => pollJob(jobId), 1000);
+      } catch (err) {
+        importStatus.className = "status error";
+        importStatus.textContent = "查询任务状态失败";
+        uploadBtn.disabled = false;
+      }
+    }
+
+    /* ---------------- 历史会话 ---------------- */
+
+    function formatWhen(value) {
+      if (!value) return "";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return String(value).slice(0, 16);
+      return date.toLocaleString("zh-CN", {
+        month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+    }
+
+    function renderSessionList() {
+      const list = $("sessionList");
+      if (!sessions.length) {
+        list.innerHTML = '<div class="empty small">暂无对话</div>';
+        return;
+      }
+      list.innerHTML = sessions.map((session) => {
+        const title = (session.first_question || "（空会话）").replace(/\s+/g, " ").slice(0, 40);
+        const rounds = Math.ceil((session.turn_count || 0) / 2);
+        return `<button class="session-item${session.id === sessionId ? " active" : ""}" data-id="${esc(session.id)}" type="button">
+          <div class="s-title">${esc(title)}</div>
+          <div class="s-meta">${esc(formatWhen(session.last_active_at))} · ${rounds} 轮</div>
+        </button>`;
+      }).join("");
+      list.querySelectorAll(".session-item").forEach((btn) => {
+        btn.addEventListener("click", () => loadSession(btn.dataset.id));
+      });
+    }
+
+    async function refreshSessions() {
+      try {
+        const res = await fetch("/api/sessions?limit=50");
+        const data = await res.json();
+        sessions = data.sessions || [];
+        if (sessionId && !sessions.some((session) => session.id === sessionId)) {
+          sessionId = null;
+          localStorage.removeItem("diarag_session");
+        }
+        renderSessionList();
+      } catch (err) { /* ignore */ }
+    }
+
+    async function loadSession(id) {
+      if (!id) return;
+      $("chatStatus").className = "status";
+      $("chatStatus").textContent = "正在载入历史对话…";
+      try {
+        const res = await fetch(
+          `/api/sessions/${encodeURIComponent(id)}/turns?limit=200&include_expired=true`
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "加载失败");
+        sessionId = id;
+        localStorage.setItem("diarag_session", id);
+        chat.innerHTML = "";
+        const turns = data.turns || [];
+        turns.forEach((turn) => {
+          appendMessage(turn.role, turn.content, null, turn.role === "assistant");
+        });
+        if (!turns.length) appendMessage("assistant", "这个会话还没有内容。");
+        chat.scrollTop = chat.scrollHeight;
+        renderSessionList();
+        $("chatStatus").textContent =
+          `已载入 ${Math.ceil(turns.length / 2)} 轮历史对话（继续提问会接在这个会话后面）。`;
+      } catch (err) {
+        $("chatStatus").className = "status error";
+        $("chatStatus").textContent = err.message;
+      }
+    }
+
+    $("newChatBtn").addEventListener("click", () => {
+      sessionId = null;
+      localStorage.removeItem("diarag_session");
+      chat.innerHTML = "";
+      appendMessage("assistant", "新对话已开始，直接提问吧。");
+      renderSessionList();
+      $("chatStatus").className = "status";
+      $("chatStatus").textContent = "";
+      chatInput.focus();
+    });
+
+    /* ---------------- chat ---------------- */
+
+    const chat = $("chat"), chatForm = $("chatForm"), chatInput = $("chatInput"), chatBtn = $("chatBtn");
+
+    function appendMessage(role, text, sources, rich = false) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${role}`;
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      if (rich) {
+        bubble.classList.add("rich");
+        bubble.innerHTML = renderRich(text);
+      } else {
+        bubble.textContent = text;
+      }
+      wrap.appendChild(bubble);
+
+      if (sources && sources.length) {
+        const details = document.createElement("details");
+        details.className = "sources";
+        const summary = document.createElement("summary");
+        summary.textContent = `参考来源 (${sources.length})`;
+        details.appendChild(summary);
+        sources.forEach((src, index) => {
+          const item = document.createElement("div");
+          item.className = "src-item";
+          const date = src.as_of ? src.as_of.slice(0, 10) : "";
+          const score = Number(src.score || 0).toFixed(4);
+          item.innerHTML = `<b>[${index + 1}] ${esc(src.title || "未命名会话")}</b> ${esc(date)} · score ${esc(score)}\n${esc(src.snippet || "")}`;
+          details.appendChild(item);
+        });
+        wrap.appendChild(details);
+      }
+
+      chat.appendChild(wrap);
+      chat.scrollTop = chat.scrollHeight;
+      return { wrap, bubble };
+    }
+
+    function setChatBusy(busy) {
+      chatBtn.disabled = busy;
+      chatInput.disabled = busy;
+    }
+
+    async function sendCacheFeedback(cacheId, helpful, container) {
+      try {
+        const res = await fetch(`/api/cache/${cacheId}/feedback`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ helpful }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "反馈失败");
+        container.innerHTML = `<span class="status">${helpful ? "已标记为有用" : "已标记为没用"}</span>`;
+        refreshStats();
+      } catch (err) {
+        container.innerHTML = `<span class="status error">${esc(err.message)}</span>`;
+      }
+    }
+
+    async function sendChat(question) {
+      appendMessage("user", question);
+      const pending = appendMessage("assistant", "正在检索知识库并思考…");
+      pending.wrap.classList.add("pending");
+      setChatBusy(true);
+      $("chatStatus").textContent = "";
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question, session_id: sessionId, top_k: 6 }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "问答失败");
+
+        sessionId = data.session_id || sessionId;
+        if (sessionId) localStorage.setItem("diarag_session", sessionId);
+
+        pending.wrap.classList.remove("pending");
+        pending.bubble.classList.add("rich");
+        pending.bubble.innerHTML = renderRich(data.answer || "（空回答）");
+
+        if (data.cached && data.cache?.id) {
+          const isHistory = data.cache.decision === "history";
+          const badge = document.createElement("div");
+          badge.className = "cache-badge" + (isHistory ? " weak" : "");
+          const date = data.cache.as_of ? data.cache.as_of.slice(0, 10) : "未知时间";
+          const sim = Number(data.cache.similarity || 1).toFixed(2);
+          badge.textContent = isHistory
+            ? `相似历史回答 · 上次 ${date} · 相似度 ${sim} · 未调用 LLM`
+            : `缓存命中 · 上次 ${date} · 相似度 ${sim} · 未调用 LLM`;
+          pending.wrap.appendChild(badge);
+
+          if (isHistory && data.cache.matched_question) {
+            const matched = document.createElement("div");
+            matched.className = "history-question";
+            matched.innerHTML = `<b>上次问的是：</b>${esc(data.cache.matched_question)}`;
+            pending.wrap.appendChild(matched);
+          }
+
+          const feedback = document.createElement("div");
+          feedback.className = "feedback";
+          const yes = document.createElement("button");
+          yes.type = "button";
+          yes.className = "ghost";
+          yes.textContent = "有用";
+          const no = document.createElement("button");
+          no.type = "button";
+          no.className = "ghost";
+          no.textContent = "没用";
+          yes.addEventListener("click", () => sendCacheFeedback(data.cache.id, true, feedback));
+          no.addEventListener("click", () => sendCacheFeedback(data.cache.id, false, feedback));
+          feedback.append(yes, no);
+          pending.wrap.appendChild(feedback);
+        } else if (data.cache?.decision === "weak" && data.cache.id) {
+          const badge = document.createElement("div");
+          badge.className = "cache-badge weak";
+          const date = data.cache.as_of ? data.cache.as_of.slice(0, 10) : "未知时间";
+          const sim = Number(data.cache.similarity || 0).toFixed(2);
+          badge.textContent = `参考了相近历史回答 · 上次 ${date} · 相似度 ${sim}，可能过时`;
+          pending.wrap.appendChild(badge);
+        }
+
+        if (data.sources?.length) {
+          const sources = data.sources;
+          const details = document.createElement("details");
+          details.className = "sources";
+          details.innerHTML = `<summary>参考来源 (${sources.length})</summary>` +
+            sources.map((src, index) => {
+              const date = src.as_of ? src.as_of.slice(0, 10) : "";
+              return `<div class="src-item"><b>[${index + 1}] ${esc(src.title || "未命名会话")}</b> ${esc(date)}\n${esc(src.snippet || "")}</div>`;
+            }).join("");
+          pending.wrap.appendChild(details);
+        }
+        chat.scrollTop = chat.scrollHeight;
+        refreshStats();
+        refreshSessions();
+      } catch (err) {
+        pending.wrap.classList.remove("pending");
+        pending.bubble.textContent = `出错了：${err.message}`;
+        $("chatStatus").textContent = err.message.includes("LLM_API_KEY")
+          ? "请检查 .env 中的 LLM_API_KEY 并重启服务。"
+          : "";
+        $("chatStatus").className = "status error";
+      } finally {
+        setChatBusy(false);
+        chatInput.focus();
+      }
+    }
+
+    chatForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const question = chatInput.value.trim();
+      if (!question || chatBtn.disabled) return;
+      chatInput.value = "";
+      chatInput.style.height = "auto";
+      sendChat(question);
+    });
+
+    chatInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        chatForm.requestSubmit();
+      }
+    });
+    chatInput.addEventListener("input", () => {
+      chatInput.style.height = "auto";
+      chatInput.style.height = `${Math.min(chatInput.scrollHeight, 140)}px`;
+    });
+
+    $("buildCacheBtn").addEventListener("click", async () => {
+      const btn = $("buildCacheBtn");
+      btn.disabled = true;
+      $("cacheInfo").textContent = "正在扫描并构建缓存（首次可能较久）…";
+      try {
+        const res = await fetch("/api/cache/build", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "构建失败");
+        $("cacheInfo").textContent =
+          `缓存构建完成：新增 ${data.inserted} 条，已存在 ${data.skipped_existing} 条，过滤 ${data.skipped_quality} 条`;
+        refreshStats();
+      } catch (err) {
+        $("cacheInfo").textContent = `缓存构建失败：${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("consolidateBtn").addEventListener("click", async () => {
+      if (!sessionId) {
+        $("chatStatus").textContent = "还没有对话，先问一个问题吧。";
+        return;
+      }
+      $("chatStatus").className = "status";
+      $("chatStatus").textContent = "正在整理长期记忆…";
+      try {
+        const res = await fetch(`/api/sessions/${sessionId}/consolidate`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "整合失败");
+        $("chatStatus").textContent =
+          `已处理 ${data.pairs} 轮问答，新增 ${data.added} 条长期记忆（重复的不会重复写入）。`;
+        refreshStats();
+      } catch (err) {
+        $("chatStatus").className = "status error";
+        $("chatStatus").textContent = err.message;
+      }
+    });
+
+    /* ---------------- search ---------------- */
+
+    $("searchForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const query = $("query").value.trim();
+      if (!query) return;
+      $("results").innerHTML = '<div class="empty">搜索中…</div>';
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=8`);
+        const data = await res.json();
+        if (!data.hits?.length) {
+          $("results").innerHTML = '<div class="empty">没有找到相关记录。</div>';
+          return;
+        }
+        $("results").innerHTML = data.hits.map((hit) => `
+          <div class="hit">
+            <div class="meta">
+              <span class="title">${esc(hit.title || "未命名会话")}</span>
+              <span>${esc(hit.source)}</span>
+              ${hit.as_of ? `<span>${esc(hit.as_of.slice(0, 10))}</span>` : ""}
+              <span>score ${esc(Number(hit.score).toFixed(4))}</span>
+            </div>
+            <div class="text rich">${renderRich(hit.text)}</div>
+          </div>`).join("");
+      } catch (err) {
+        $("results").innerHTML = '<div class="empty">搜索失败。</div>';
+      }
+    });
+
+    refreshStats();
+    refreshJobs();
+    refreshLlmConfig();
+    refreshSessions().then(() => {
+      if (sessionId) loadSession(sessionId);
+    });
+  </script>
+</body>
+</html>
