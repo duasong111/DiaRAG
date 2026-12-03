@@ -55,7 +55,7 @@ def _ensure_not_demo(settings: Settings) -> None:
     if settings.demo_mode:
         raise HTTPException(
             status_code=403,
-            detail="演示模式不允许修改模型配置；请在本地部署后修改。",
+            detail="体验版不会在服务器保存 API Key；页面会把设置保存在你的浏览器里。",
         )
 
 
@@ -81,12 +81,22 @@ class MemoryCreate(BaseModel):
     ttl_hours: float | None = Field(default=None, gt=0)
 
 
+class LLMOverride(BaseModel):
+    """单次请求携带的模型设置（体验版用户自带 key），服务端不保存。"""
+
+    provider: str | None = None
+    base_url: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1)
     session_id: str | None = None
     top_k: int = Field(default=6, ge=1, le=20)
     use_memory: bool = True
     use_cache: bool = True
+    llm: LLMOverride | None = None
 
 
 class CacheFeedback(BaseModel):
@@ -387,18 +397,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/llm/test")
     def llm_config_test(request: Request, payload: LLMConfigPayload) -> dict:
-        _ensure_not_demo(request.app.state.settings)
         store: LLMConfigStore = request.app.state.llm_config_store
         try:
             config = merge_config(store.load(), **payload.model_dump())
             validate_config(config)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        try:
             result = build_chat_llm(config).test_connection()
+        except LLMError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         result["config"] = store.public(config)
+        if request.app.state.settings.demo_mode:
+            # 体验版只做连通性测试，不保存；key 由浏览器自己保管。
+            result["persisted"] = False
         return result
 
     @app.post("/api/llm/config")
@@ -447,6 +458,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     status_code=429,
                     detail="今日体验额度已用完，请明天再来。",
                 )
+        # 体验版允许用户带自己的模型设置；只用于本次请求，不写入服务器。
+        llm: ChatLLM = state.chat.llm
+        override = payload.llm
+        if override is not None and (override.api_key or override.base_url or override.model):
+            try:
+                config = merge_config(state.llm_config_store.load(), **override.model_dump())
+                validate_config(config)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            llm = build_chat_llm(config)
         try:
             return state.chat.answer(
                 payload.question,
@@ -454,6 +475,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 top_k=payload.top_k,
                 use_memory=payload.use_memory,
                 use_cache=payload.use_cache,
+                llm=llm,
             )
         except LLMError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc

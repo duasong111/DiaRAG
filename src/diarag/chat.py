@@ -56,7 +56,10 @@ class RAGChat:
         top_k: int | None = None,
         use_memory: bool = True,
         use_cache: bool = True,
+        llm: ChatLLM | None = None,
     ) -> dict:
+        # 演示模式下用户可以带自己的 key，这里只在单次请求内使用，不落盘。
+        client = llm or self.llm
         question = question.strip()
         if not question:
             raise ValueError("问题不能为空")
@@ -115,7 +118,7 @@ class RAGChat:
             }
         )
 
-        result = self.llm.chat(messages)
+        result = client.chat(messages)
         answer = (result.get("content") or "").strip()
 
         session_id = self._save_turns(session_id, question, answer)

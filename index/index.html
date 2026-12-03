@@ -74,7 +74,7 @@
         <h3 id="llmModalTitle">模型设置</h3>
         <button class="modal-close" id="llmClose" type="button" aria-label="关闭">×</button>
       </div>
-      <p class="hint">选择厂商、填写 API Key，测试通过后保存即可立即生效。Key 只保存在本机 <code>data/llm_config.json</code>，页面只显示掩码。</p>
+      <p class="hint" id="llmHint">选择厂商、填写 API Key，测试通过后保存即可立即生效。Key 只保存在本机 <code>data/llm_config.json</code>，页面只显示掩码。</p>
 
       <div class="field">
         <label for="llmProvider">厂商</label>
@@ -441,29 +441,54 @@
       return renderRichNodes(splitRich(text), false);
     }
 
+    let appDemoMode = false;
+
+    function localLlmConfig() {
+      try {
+        const raw = localStorage.getItem("diarag_llm");
+        const data = raw ? JSON.parse(raw) : null;
+        return data && typeof data === "object" ? data : null;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function saveLocalLlmConfig(config) {
+      try {
+        localStorage.setItem("diarag_llm", JSON.stringify(config));
+      } catch (err) { /* 隐私模式可能禁用 localStorage */ }
+    }
+
+    function maskKey(key) {
+      if (!key) return "";
+      if (key.length <= 8) return "****";
+      return key.slice(0, 4) + "****" + key.slice(-4);
+    }
+
     async function refreshLlmConfig() {
       try {
         const res = await fetch("/api/chat/config");
         const data = await res.json();
-        if (data.demo) {
-          const settingsBtn = $("settingsBtn");
-          if (settingsBtn) {
-            settingsBtn.disabled = true;
-            settingsBtn.textContent = "演示模式";
-            settingsBtn.title = "公共体验版不允许修改模型配置";
-          }
-        }
+        appDemoMode = Boolean(data.demo);
         const badge = $("llmBadge");
+        const local = appDemoMode ? localLlmConfig() : null;
+        if (local && (local.api_key || local.base_url)) {
+          badge.textContent = `LLM: ${local.model || "本机配置"}（本机）`;
+          badge.className = "badge";
+          return;
+        }
         if (data.configured) {
           const label = data.provider_name && data.provider_name !== data.model
             ? `${data.provider_name} / ${data.model}` : data.model;
           badge.textContent = `LLM: ${label}`;
           badge.className = "badge";
         } else {
-          badge.textContent = "LLM 未配置";
+          badge.textContent = appDemoMode ? "LLM: 用自己的 Key" : "LLM 未配置";
           badge.className = "badge warn";
-          $("chatStatus").textContent = "未配置 LLM，请点右上角「模型设置」选择厂商并填写 API Key。";
-          $("chatStatus").className = "status error";
+          $("chatStatus").textContent = appDemoMode
+            ? "体验版不提供公共 Key：点右上角「模型设置」填自己的 Key 即可体验 AI 回答；命中历史问答不需要 Key。"
+            : "未配置 LLM，请点右上角「模型设置」选择厂商并填写 API Key。";
+          $("chatStatus").className = appDemoMode ? "status" : "status error";
         }
       } catch (err) { /* ignore */ }
     }
@@ -511,15 +536,23 @@
         ]);
         $("llmProvider").innerHTML = providers
           .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
-        $("llmProvider").value = config.provider || "custom";
-        $("llmBaseUrl").value = config.base_url || "";
-        $("llmModel").value = config.model || "";
+        const local = appDemoMode ? localLlmConfig() : null;
+        const current = local || config;
+        $("llmProvider").value = current.provider || "custom";
+        $("llmBaseUrl").value = current.base_url || "";
+        $("llmModel").value = current.model || "";
         $("llmApiKey").value = "";
-        const provider = providerById(config.provider);
+        const provider = providerById(current.provider);
         fillModelOptions(provider ? provider.models : []);
-        $("llmKeyState").textContent = config.api_key_set
-          ? `已保存 API Key：${config.api_key_masked}（来源：${config.source === "env" ? ".env" : "页面设置"}）`
-          : (config.api_key_required ? "还未保存 API Key" : "该厂商通常不需要 API Key");
+        if (appDemoMode) {
+          $("llmHint").innerHTML = "体验版不会把 Key 上传到服务器：Key 只保存在你自己的浏览器里，每次问答时临时带给服务端调用。";
+          $("llmSaveBtn").textContent = "保存到本机浏览器";
+        }
+        $("llmKeyState").textContent = local && local.api_key
+          ? `已保存在此浏览器：${maskKey(local.api_key)}`
+          : config.api_key_set
+            ? `已保存 API Key：${config.api_key_masked}（来源：${config.source === "env" ? ".env" : "页面设置"}）`
+            : (config.api_key_required ? "还未保存 API Key" : "该厂商通常不需要 API Key");
         $("llmModal").hidden = false;
       } catch (err) {
         alert("读取模型配置失败：" + err.message);
@@ -559,7 +592,11 @@
           fillModelOptions(data.models);
           if (!$("llmModel").value.trim()) $("llmModel").value = data.models[0];
         }
-        if (data.ok) $("llmKeyState").textContent = "连接已通过，点「保存并生效」后使用。";
+        if (data.ok) {
+          $("llmKeyState").textContent = data.persisted === false
+            ? "连接已通过。体验版不会保存，点「保存到本机浏览器」。"
+            : "连接已通过，点「保存并生效」后使用。";
+        }
       } catch (err) {
         status.className = "status error";
         status.textContent = err.message;
@@ -575,6 +612,25 @@
       status.className = "status";
       status.textContent = "保存中…";
       try {
+        if (appDemoMode) {
+          const payload = llmPayload();
+          const previous = localLlmConfig() || {};
+          const key = payload.api_key || previous.api_key || "";
+          const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(payload.base_url);
+          if (!key && !isLocal) throw new Error("请填写你自己的 API Key");
+          saveLocalLlmConfig({
+            provider: payload.provider,
+            base_url: payload.base_url,
+            model: payload.model,
+            api_key: key,
+          });
+          status.className = "status ok";
+          status.textContent = "已保存到本机浏览器，不会上传到服务器。";
+          $("llmApiKey").value = "";
+          $("llmKeyState").textContent = `已保存在此浏览器：${maskKey(key)}`;
+          refreshLlmConfig();
+          return;
+        }
         const res = await fetch("/api/llm/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -746,10 +802,14 @@
       setChatBusy(true);
       $("chatStatus").textContent = "";
       try {
+        const body = { question, session_id: sessionId, top_k: 6 };
+        // 只有体验版会把 Key 存在浏览器；本地部署仍用服务端保存的模型配置。
+        const local = appDemoMode ? localLlmConfig() : null;
+        if (local && (local.api_key || local.base_url)) body.llm = local;
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question, session_id: sessionId, top_k: 6 }),
+          body: JSON.stringify(body),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "问答失败");

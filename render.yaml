@@ -38,6 +38,5 @@ services:
         value: "800"
       - key: DIARAG_LLM_TIMEOUT_SEC
         value: "60"
-      # 部署时在 Render 控制台填写，不要提交到仓库
-      - key: DIARAG_LLM_API_KEY
-        sync: false
+      # 不配置服务器端 API Key：体验者可在页面填自己的 Key，
+      # Key 只保存在其浏览器 localStorage，不写入服务器。

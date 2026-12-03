@@ -82,7 +82,7 @@ LLM_MODEL_ID="deepseek-chat"
 | `DIARAG_HOST` / `DIARAG_PORT` | `127.0.0.1` / `8000` | Web 服务地址 |
 | `DIARAG_LLM_TIMEOUT_SEC` | `90` | LLM 请求超时 |
 | `DIARAG_LLM_MAX_TOKENS` | `1200` | 单次回答最大 token |
-| `DIARAG_DEMO_MODE` | `0` | 公开 demo 模式：只读模型配置 + 限流 |
+| `DIARAG_DEMO_MODE` | `0` | 公开 demo 模式：不保存模型配置 + 限流 |
 | `DIARAG_DEMO_CHAT_PER_HOUR` | `20` | demo 每 IP 每小时问答数；`0` 不限制 |
 | `DIARAG_DEMO_IMPORT_PER_HOUR` | `3` | demo 每 IP 每小时导入数；`0` 不限制 |
 | `DIARAG_DEMO_LLM_DAILY_CALLS` | `300` | demo 全局每日问答上限；`0` 不限制 |
@@ -121,15 +121,19 @@ LLM_MODEL_ID="deepseek-chat"
 
 设置 `DIARAG_DEMO_MODE=1` 后：
 
-- `POST /api/llm/config`、`POST /api/llm/test` 返回 403，访客不能改模型配置；
+- 服务器不需要配置 API Key；访客在「模型设置」里填自己的 Key，Key 只保存在其浏览器 `localStorage`，每次问答临时带给服务端，不写入服务器；
+- `POST /api/llm/test` 允许测试访客自己的 Key，但不会保存；
+- `POST /api/llm/config` 仍返回 403（服务器不落盘模型配置）；
 - `POST /api/cache/build` 返回 403，避免手动触发重活；
 - `/api/chat` 按 IP 限流，并受全局每日上限约束；
 - `/api/import` 按 IP 限流，且同一时间只允许一个导入任务；
 - 页面顶部显示“公共体验版”提示。
 
+没有 Key 时页面仍能使用：命中历史问答缓存不调用 LLM；新问题才需要访客自己的 Key。
+
 这个模式只防误操作和基本滥用，不是完整的多租户/鉴权方案。公网部署仍然建议：
 
-- 使用独立的 LLM key + 厂商预算告警；
+- 访客使用自己的 LLM key（默认行为），避免消耗你的额度；
 - 限制上传大小；
 - 用反向代理加 HTTPS 和额外限流；
 - 不要放真实聊天数据。

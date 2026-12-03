@@ -99,8 +99,10 @@ diarag mcp                         # 启动 MCP server（stdio）
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
 
-Render 会读取仓库里的 `render.yaml`，创建一个 Docker Web Service。部署时在 Render 控制台填写 `DIARAG_LLM_API_KEY`，不要把 key 写进仓库。
+Render 会读取仓库里的 `render.yaml`，创建一个 Docker Web Service，**不需要你提供 LLM Key**。
 
+- 没有 Key 也能体验：示例问题会命中答案缓存，不调用 LLM；
+- 访客想体验 AI 回答时，在页面「模型设置」填自己的 Key，Key 只保存在访客浏览器，不写入服务器；
 - 免费实例会休眠，冷启动几十秒；
 - 免费实例的磁盘是临时的，重启/重新部署会丢数据；
 - 默认开启体验版限流：每 IP 每小时 20 次问答 / 3 次导入，全局每天 300 次问答；
