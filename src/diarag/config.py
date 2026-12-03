@@ -76,6 +76,11 @@ class Settings:
     llm_model: str = "deepseek-chat"
     llm_timeout_sec: float = 90.0
     llm_max_tokens: int = 1200
+    # 公开 demo：只读配置 + 限流（0 表示不限制）
+    demo_mode: bool = False
+    demo_chat_per_hour: int = 20
+    demo_import_per_hour: int = 3
+    demo_llm_daily_calls: int = 300
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -102,7 +107,8 @@ class Settings:
             # conversations.json 解压后的上限，防 zip 炸弹
             max_json_bytes=_env_int("DIARAG_MAX_JSON_MB", 4096) * 1024 * 1024,
             host=_env("DIARAG_HOST", "127.0.0.1"),
-            port=_env_int("DIARAG_PORT", 8000),
+            # 云平台通常注入 PORT（Render / Railway / Cloud Run），本地仍用 DIARAG_PORT
+            port=_env_int("DIARAG_PORT", _env_int("PORT", 8000)),
             embed_threads=_env_int("DIARAG_EMBED_THREADS", 0),
             llm_api_key=_env("DIARAG_LLM_API_KEY", _env("LLM_API_KEY", "")).strip(),
             llm_base_url=_env(
@@ -111,4 +117,8 @@ class Settings:
             llm_model=_env("DIARAG_LLM_MODEL", _env("LLM_MODEL_ID", "deepseek-chat")).strip(),
             llm_timeout_sec=_env_float("DIARAG_LLM_TIMEOUT_SEC", 90.0),
             llm_max_tokens=_env_int("DIARAG_LLM_MAX_TOKENS", 1200),
+            demo_mode=_env("DIARAG_DEMO_MODE", "0").strip().lower() in {"1", "true", "yes", "on"},
+            demo_chat_per_hour=_env_int("DIARAG_DEMO_CHAT_PER_HOUR", 20),
+            demo_import_per_hour=_env_int("DIARAG_DEMO_IMPORT_PER_HOUR", 3),
+            demo_llm_daily_calls=_env_int("DIARAG_DEMO_LLM_DAILY_CALLS", 300),
         )

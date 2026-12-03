@@ -3,6 +3,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](#status)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
 
 A local-first personal AI conversation memory. Import your ChatGPT / Grok exports, chunk and embed them, retrieve with hybrid search, and expose the knowledge base over MCP so your AI clients can reuse past answers instead of re-reasoning from scratch.
 
@@ -28,7 +29,7 @@ Useful answers get lost between chats and clients: debugging notes, commands, ar
 Requires Python 3.10+.
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/duasong111/DiaRAG.git
 cd DiaRAG
 
 python -m venv .venv
@@ -84,6 +85,8 @@ Tools: `recall`, `get_conversation`, `save_qa`, `save_turn`, `feedback`, `import
 ## Status
 
 `0.1.0` alpha. Core flows work, but the schema, API and configuration may change. Intended for local personal use; there is no authentication, so do not expose the server to the public internet.
+
+For a hosted demo, use the Render deploy button above or see [docs/deploy.md](docs/deploy.md) (Chinese). GitHub Pages cannot host the Python backend; Vercel's serverless filesystem is not suitable for SQLite.
 
 ## Privacy
 

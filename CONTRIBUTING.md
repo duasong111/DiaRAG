@@ -11,7 +11,7 @@
 ## 开发环境
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/duasong111/DiaRAG.git
 cd DiaRAG
 python -m venv .venv
 # Windows

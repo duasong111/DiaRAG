@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: diarag-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DIARAG_HOST
+        value: 0.0.0.0
+      - key: DIARAG_DATA_DIR
+        value: /data
+      - key: DIARAG_DEMO_MODE
+        value: "1"
+      - key: DIARAG_DEMO_CHAT_PER_HOUR
+        value: "20"
+      - key: DIARAG_DEMO_IMPORT_PER_HOUR
+        value: "3"
+      - key: DIARAG_DEMO_LLM_DAILY_CALLS
+        value: "300"
+      # 免费实例内存较小，先用 hash 嵌入跑通；升级内存后可改 fastembed
+      - key: DIARAG_EMBED_PROVIDER
+        value: hash
+      - key: DIARAG_EMBED_MODEL
+        value: hash
+      - key: DIARAG_EMBED_THREADS
+        value: "1"
+      - key: DIARAG_MAX_UPLOAD_MB
+        value: "20"
+      - key: DIARAG_MAX_JSON_MB
+        value: "64"
+      - key: DIARAG_LLM_BASE_URL
+        value: https://api.deepseek.com
+      - key: DIARAG_LLM_MODEL
+        value: deepseek-chat
+      - key: DIARAG_LLM_MAX_TOKENS
+        value: "800"
+      - key: DIARAG_LLM_TIMEOUT_SEC
+        value: "60"
+      # 部署时在 Render 控制台填写，不要提交到仓库
+      - key: DIARAG_LLM_API_KEY
+        sync: false

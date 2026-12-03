@@ -17,6 +17,10 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   line-height: 1.6;
 }
+.demo-banner {
+  background: #fffbeb; color: #92400e; border-bottom: 1px solid #fde68a;
+  font-size: 13px; text-align: center; padding: 7px 14px; line-height: 1.5;
+}
 .wrap { flex: 1; min-width: 0; max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
 .layout { display: flex; gap: 24px; max-width: 1260px; margin: 0 auto; padding: 0 20px; align-items: flex-start; }
 

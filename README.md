@@ -3,6 +3,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](#项目状态)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
 
 个人 AI 对话记忆库：导入 ChatGPT / Grok 聊天记录，做切片、嵌入、混合检索，并提供长短期记忆。通过 MCP 让 AI 在回答重复问题前先查历史，命中就直接复用，减少重复推理和 token 消耗。
 
@@ -37,7 +38,7 @@ AI：（先 recall）上次问答：2026-11-20
 需要 Python 3.10+。
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/duasong111/DiaRAG.git
 cd DiaRAG
 
 python -m venv .venv
@@ -92,6 +93,20 @@ diarag mcp                         # 启动 MCP server（stdio）
 
 `diarag serve` 同时托管两个页面和静态资源。
 
+> 想部署成公网体验版？见 [部署指南](docs/deploy.md)。GitHub Pages 只能托管静态页面，Vercel 的 Serverless 文件系统也不适合 SQLite；推荐 Render / Hugging Face Spaces / VPS + Docker。
+
+## 部署到公网
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
+
+Render 会读取仓库里的 `render.yaml`，创建一个 Docker Web Service。部署时在 Render 控制台填写 `DIARAG_LLM_API_KEY`，不要把 key 写进仓库。
+
+- 免费实例会休眠，冷启动几十秒；
+- 免费实例的磁盘是临时的，重启/重新部署会丢数据；
+- 默认开启体验版限流：每 IP 每小时 20 次问答 / 3 次导入，全局每天 300 次问答；
+- 首次启动会自动导入示例数据（见 `docker-entrypoint.sh`）；
+- 详细步骤、免费层限制和每日重置方案见 [部署指南](docs/deploy.md)。
+
 ## MCP 接入
 
 `diarag mcp` 启动 stdio MCP server，和 Web 服务共用同一个 SQLite。以 Claude Code 为例，在项目根目录新建 `.mcp.json`：
@@ -134,6 +149,7 @@ Trae、Claude Desktop、Cursor、DeepSeek Harness 的配置，以及「为什么
 | [配置说明](docs/configuration.md) | 环境变量、厂商预设、优先级、嵌入模型、上传限制 |
 | [MCP 参考](docs/mcp.md) | 工具协议、客户端配置、写回策略、排查 |
 | [HTTP API](docs/api.md) | 路由、参数、响应、错误码 |
+| [部署指南](docs/deploy.md) | 部署到 Render / Docker 公网演示、免费层限制、GitHub 链接 |
 | [开发指南](docs/development.md) | 本地开发、测试、目录结构、扩展导入器、发布清单 |
 
 ## 架构一览

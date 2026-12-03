@@ -22,6 +22,7 @@ from ..cache import AnswerCache
 from ..chat import RAGChat
 from ..config import Settings, find_static_dir
 from ..db import Database
+from ..demo import DailyCounter, SlidingWindowLimiter
 from ..embedder import get_embedder
 from ..ingest.importer import Importer
 from ..llm import ChatLLM, LLMError
@@ -44,6 +45,18 @@ ALLOWED_SUFFIXES = {".zip", ".json"}
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _ensure_not_demo(settings: Settings) -> None:
+    if settings.demo_mode:
+        raise HTTPException(
+            status_code=403,
+            detail="演示模式不允许修改模型配置；请在本地部署后修改。",
+        )
 
 
 # ---------------------------------------------------------------- schemas
@@ -229,6 +242,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.llm,
             cache=app.state.cache,
         )
+        app.state.demo_chat_limiter = SlidingWindowLimiter(settings.demo_chat_per_hour, 3600)
+        app.state.demo_import_limiter = SlidingWindowLimiter(settings.demo_import_per_hour, 3600)
+        app.state.demo_llm_daily = DailyCounter(settings.demo_llm_daily_calls)
         yield
 
     app = FastAPI(title="DiaRAG", version=__version__, lifespan=lifespan)
@@ -247,7 +263,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/health")
     def health(request: Request) -> dict:
         embedder = request.app.state.embedder
-        return {"status": "ok", "embedder": embedder.name, "dim": embedder.dim}
+        return {
+            "status": "ok",
+            "embedder": embedder.name,
+            "dim": embedder.dim,
+            "demo": request.app.state.settings.demo_mode,
+        }
 
     # ------------------------------------------------------------- import
 
@@ -260,6 +281,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict:
         state = request.app.state
         settings: Settings = state.settings
+        if settings.demo_mode:
+            if not state.demo_import_limiter.allow(_client_ip(request)):
+                raise HTTPException(
+                    status_code=429,
+                    detail="体验版导入次数已用完，请稍后再试。",
+                )
+            with state.db.connect() as conn:
+                running = conn.execute(
+                    "SELECT COUNT(*) AS c FROM import_jobs WHERE status IN ('queued', 'running')"
+                ).fetchone()["c"]
+            if running:
+                raise HTTPException(
+                    status_code=429,
+                    detail="已有导入任务在运行，请等它完成后再试。",
+                )
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
             raise HTTPException(
@@ -351,6 +387,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/llm/test")
     def llm_config_test(request: Request, payload: LLMConfigPayload) -> dict:
+        _ensure_not_demo(request.app.state.settings)
         store: LLMConfigStore = request.app.state.llm_config_store
         try:
             config = merge_config(store.load(), **payload.model_dump())
@@ -367,6 +404,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/llm/config")
     def llm_config_save(request: Request, payload: LLMConfigPayload) -> dict:
         state = request.app.state
+        _ensure_not_demo(state.settings)
         store: LLMConfigStore = state.llm_config_store
         try:
             config = merge_config(store.load(), **payload.model_dump())
@@ -392,12 +430,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "base_url": llm.base_url,
             "source": public["source"],
             "api_key_set": public["api_key_set"],
+            "demo": request.app.state.settings.demo_mode,
         }
 
     @app.post("/api/chat")
     def chat(request: Request, payload: ChatRequest) -> dict:
+        state = request.app.state
+        if state.settings.demo_mode:
+            if not state.demo_chat_limiter.allow(_client_ip(request)):
+                raise HTTPException(
+                    status_code=429,
+                    detail="体验版每小时提问次数已用完，请稍后再试。",
+                )
+            if not state.demo_llm_daily.allow():
+                raise HTTPException(
+                    status_code=429,
+                    detail="今日体验额度已用完，请明天再来。",
+                )
         try:
-            return request.app.state.chat.answer(
+            return state.chat.answer(
                 payload.question,
                 session_id=payload.session_id,
                 top_k=payload.top_k,
@@ -417,6 +468,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/cache/build")
     def cache_build(request: Request) -> dict:
+        if request.app.state.settings.demo_mode:
+            raise HTTPException(status_code=403, detail="演示模式不允许手动构建缓存。")
         return request.app.state.cache.build_from_qa_pairs()
 
     @app.get("/api/cache")
@@ -557,7 +610,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             counts["import_jobs"] = row["c"]
         counts["memories"] = request.app.state.memory.stats()
         counts["cache"] = request.app.state.cache.stats()
-        return {"counts": counts, "embedder": request.app.state.embedder.name}
+        return {
+            "counts": counts,
+            "embedder": request.app.state.embedder.name,
+            "demo": request.app.state.settings.demo_mode,
+        }
 
     return app
 

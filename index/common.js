@@ -12,6 +12,13 @@ async function refreshStats() {
   try {
     const res = await fetch("/api/stats");
     const data = await res.json();
+    if (data.demo && !document.querySelector(".demo-banner")) {
+      const banner = document.createElement("div");
+      banner.className = "demo-banner";
+      banner.textContent =
+        "公共体验版：所有人共享知识库，服务重启后数据会重置；请勿上传隐私数据。";
+      document.body.prepend(banner);
+    }
     const c = data.counts || {};
     const mem = c.memories || {};
     const cache = c.cache || {};

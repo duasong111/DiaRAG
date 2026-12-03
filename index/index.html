@@ -445,6 +445,14 @@
       try {
         const res = await fetch("/api/chat/config");
         const data = await res.json();
+        if (data.demo) {
+          const settingsBtn = $("settingsBtn");
+          if (settingsBtn) {
+            settingsBtn.disabled = true;
+            settingsBtn.textContent = "演示模式";
+            settingsBtn.title = "公共体验版不允许修改模型配置";
+          }
+        }
         const badge = $("llmBadge");
         if (data.configured) {
           const label = data.provider_name && data.provider_name !== data.model

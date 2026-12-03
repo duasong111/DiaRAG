@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+from fastapi.testclient import TestClient
+
+from diarag.api.main import create_app
+from diarag.demo import DailyCounter, SlidingWindowLimiter
+
+
+def test_sliding_window_limiter():
+    limiter = SlidingWindowLimiter(2, 3600)
+    assert limiter.allow("a")
+    assert limiter.allow("a")
+    assert not limiter.allow("a")
+    assert limiter.allow("b")
+
+
+def test_daily_counter():
+    counter = DailyCounter(2)
+    assert counter.allow()
+    assert counter.allow()
+    assert not counter.allow()
+    assert counter.snapshot()["count"] == 2
+
+
+def test_demo_mode_guards(settings):
+    app = create_app(
+        replace(settings, demo_mode=True, demo_chat_per_hour=1, demo_llm_daily_calls=10)
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/stats").json()["demo"] is True
+        assert client.get("/api/chat/config").json()["demo"] is True
+        assert client.get("/api/health").json()["demo"] is True
+
+        blocked = client.post(
+            "/api/llm/config",
+            json={"provider": "deepseek", "model": "deepseek-chat"},
+        )
+        assert blocked.status_code == 403
+
+        blocked = client.post("/api/cache/build")
+        assert blocked.status_code == 403
+
+
+def test_demo_chat_rate_limit(settings, fake_llm):
+    app = create_app(
+        replace(settings, demo_mode=True, demo_chat_per_hour=1, demo_llm_daily_calls=10)
+    )
+    with TestClient(app) as client:
+        app.state.chat.llm = fake_llm
+        app.state.llm = fake_llm
+
+        first = client.post("/api/chat", json={"question": "体验版限流测试"})
+        assert first.status_code == 200
+
+        second = client.post("/api/chat", json={"question": "体验版限流测试"})
+        assert second.status_code == 429
