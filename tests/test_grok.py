@@ -58,9 +58,7 @@ def conversation(
 def write_grok_zip(path: Path, conversations: list[dict]) -> Path:
     payload = json.dumps({"conversations": conversations}, ensure_ascii=False)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(
-            "ttl/30d/export_data/user/prod-grok-backend.json", payload
-        )
+        zf.writestr("ttl/30d/export_data/user/prod-grok-backend.json", payload)
     return path
 
 
@@ -147,9 +145,7 @@ def test_detect_and_import_grok_zip(settings, tmp_path):
     )
 
     assert detect_export_source(export) == "grok"
-    raws = list(
-        iter_grok_conversations(export, max_json_bytes=settings.max_json_bytes)
-    )
+    raws = list(iter_grok_conversations(export, max_json_bytes=settings.max_json_bytes))
     assert len(raws) == 2
 
     db = Database(settings.db_path)
@@ -202,9 +198,7 @@ def test_api_upload_grok_autodetects_source(settings, tmp_path):
     with TestClient(app) as client:
         upload = client.post(
             "/api/import",
-            files={
-                "file": ("grok.zip", export.read_bytes(), "application/zip")
-            },
+            files={"file": ("grok.zip", export.read_bytes(), "application/zip")},
             data={"source": "auto"},
         )
         assert upload.status_code == 200
@@ -226,4 +220,3 @@ def test_api_upload_grok_autodetects_source(settings, tmp_path):
         search = client.get("/api/search", params={"q": "Docker"}).json()
         assert search["count"] >= 1
         assert all(hit["source"] == "grok" for hit in search["hits"])
-

@@ -1,9 +1,12 @@
+"""MCP stdio server：把 DiaRAG 能力暴露给 AI 客户端。"""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .cache import AnswerCache
 from .config import Settings
 from .db import Database
@@ -84,9 +87,7 @@ class DiaRAGTools:
         counts: dict[str, Any] = {}
         with self.db.connect() as conn:
             for table, sql in queries.items():
-                counts[table] = conn.execute(
-                    sql, (self.settings.user_id,)
-                ).fetchone()["c"]
+                counts[table] = conn.execute(sql, (self.settings.user_id,)).fetchone()["c"]
         return {
             "user_id": self.settings.user_id,
             "embedder": self.embedder.name,
@@ -121,18 +122,14 @@ class DiaRAGTools:
             }
         )
         if result.decision == "hit":
-            payload["hint"] = (
-                "可以直接采用 answer，并告诉用户这是上次（as_of）问过的问题。"
-            )
+            payload["hint"] = "可以直接采用 answer，并告诉用户这是上次（as_of）问过的问题。"
         elif result.decision == "history":
             payload["hint"] = (
                 "相似历史回答，可采用，但要说明相似度和上次问答时间；"
                 "如果内容与当前问题不完全一致，可再调用 recall 核实。"
             )
         else:
-            payload["hint"] = (
-                "低置信参考，不要直接照搬；请用 recall 获取检索结果后再回答。"
-            )
+            payload["hint"] = "低置信参考，不要直接照搬；请用 recall 获取检索结果后再回答。"
         return payload
 
     # -------------------------------------------------------------- recall
@@ -185,8 +182,7 @@ class DiaRAGTools:
             reference, _ = _truncate(result.entry.answer, 1200)
             payload["reference_answer"] = reference
             payload["instruction"] = (
-                "历史答案置信度低，仅供参考；优先依据 hits 回答，"
-                "必要时说明这是较早的记录。"
+                "历史答案置信度低，仅供参考；优先依据 hits 回答，必要时说明这是较早的记录。"
             )
         else:
             payload["instruction"] = (
@@ -196,9 +192,7 @@ class DiaRAGTools:
 
     # -------------------------------------------------------------- search
 
-    def search_history(
-        self, query: str, limit: int = 5, source: str | None = None
-    ) -> dict:
+    def search_history(self, query: str, limit: int = 5, source: str | None = None) -> dict:
         query = (query or "").strip()
         if not query:
             raise ValueError("query 不能为空")
@@ -215,7 +209,7 @@ class DiaRAGTools:
                     "source": hit.source,
                     "as_of": hit.as_of,
                     "score": round(hit.score, 4),
-                    "text": hit.text[: _MAX_SNIPPET_CHARS],
+                    "text": hit.text[:_MAX_SNIPPET_CHARS],
                 }
                 for hit in hits
             ],
@@ -398,7 +392,7 @@ def build_server(settings: Settings | None = None):  # noqa: ANN201
 
     server = MCPServer(
         name="diarag",
-        version="0.1.0",
+        version=__version__,
         instructions=INSTRUCTIONS,
     )
 
@@ -435,9 +429,7 @@ def build_server(settings: Settings | None = None):  # noqa: ANN201
         client: str = "mcp",
     ) -> dict:
         """把完整的一轮问答写进知识库（切片 + 嵌入）和答案缓存，之后可被 recall 命中。"""
-        return tools.save_qa(
-            question, answer, session_id=session_id, title=title, client=client
-        )
+        return tools.save_qa(question, answer, session_id=session_id, title=title, client=client)
 
     @server.tool()
     def feedback(cache_id: str, helpful: bool) -> dict:

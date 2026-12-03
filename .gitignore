@@ -228,3 +228,12 @@ samples/
 *.db
 *.db-wal
 *.db-shm
+
+# Local chat exports / model or session archives
+*.zip
+*.zst
+*.zstd
+
+# Keep the example, ignore real env files
+.env.*
+!.env.example

@@ -1,3 +1,5 @@
+"""RAG 问答编排：缓存 → 检索 → 记忆 → LLM。"""
+
 from __future__ import annotations
 
 import logging
@@ -59,11 +61,7 @@ class RAGChat:
         if not question:
             raise ValueError("问题不能为空")
 
-        lookup = (
-            self.cache.lookup(question)
-            if self.cache is not None and use_cache
-            else None
-        )
+        lookup = self.cache.lookup(question) if self.cache is not None and use_cache else None
 
         # 高置信度命中 / 相似历史回答：直接返回历史内容，不调用 LLM
         if (
@@ -91,9 +89,7 @@ class RAGChat:
 
         k = top_k or self.default_top_k
         hits = self.retriever.search(question, limit=k)
-        memories = (
-            self.memory.recall(question, top_k=3, touch=True) if use_memory else []
-        )
+        memories = self.memory.recall(question, top_k=3, touch=True) if use_memory else []
 
         weak_block = None
         if lookup is not None and lookup.decision == "weak" and lookup.entry is not None:
@@ -106,16 +102,12 @@ class RAGChat:
 
         context_text = self._build_context(hits, memories, weak_block)
         history = (
-            self.memory.get_short_term(session_id, limit=self.history_turns)
-            if session_id
-            else []
+            self.memory.get_short_term(session_id, limit=self.history_turns) if session_id else []
         )
 
         messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
         for turn in history:
-            messages.append(
-                {"role": turn["role"], "content": turn["content"][:1500]}
-            )
+            messages.append({"role": turn["role"], "content": turn["content"][:1500]})
         messages.append(
             {
                 "role": "user",
@@ -177,9 +169,7 @@ class RAGChat:
             ],
         }
 
-    def _save_turns(
-        self, session_id: str | None, question: str, answer: str
-    ) -> str:
+    def _save_turns(self, session_id: str | None, question: str, answer: str) -> str:
         if session_id:
             try:
                 self.memory.append_turn(session_id, "user", question)

@@ -68,16 +68,12 @@ async def main() -> None:
                     print("tools:", ", ".join(tool.name for tool in tools.tools))
 
                     imported = _payload(
-                        await session.call_tool(
-                            "import_history", {"path": str(SAMPLE)}
-                        )
+                        await session.call_tool("import_history", {"path": str(SAMPLE)})
                     )
                     print("import:", imported.get("report"))
 
                     found = _payload(
-                        await session.call_tool(
-                            "recall", {"question": "uvicorn", "limit": 3}
-                        )
+                        await session.call_tool("recall", {"question": "uvicorn", "limit": 3})
                     )
                     print(
                         "recall (miss→search):",

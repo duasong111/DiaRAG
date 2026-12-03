@@ -1,3 +1,5 @@
+"""命令行入口：serve / import / search / cache / mcp 等。"""
+
 from __future__ import annotations
 
 import argparse
@@ -13,7 +15,7 @@ from .memory import MemoryStore
 from .retrieve import Retriever
 
 
-def _print_json(value) -> None:  # noqa: ANN001
+def _print_json(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
@@ -35,11 +37,13 @@ def cmd_import(args: argparse.Namespace) -> int:
     db = Database(settings.db_path)
     embedder = get_embedder(settings)
     importer = Importer(
-        db, embedder, user_id=args.user or settings.user_id,
+        db,
+        embedder,
+        user_id=args.user or settings.user_id,
         max_json_bytes=settings.max_json_bytes,
     )
     report = importer.import_many(
-        args.paths, user_id=args.user, source=args.source
+        args.paths, user_id=args.user or settings.user_id, source=args.source
     )
     _print_json(report.to_dict())
     return 0 if not report.errors else 1

@@ -30,8 +30,7 @@ def test_import_zip_imports_only_active_branch(db, embedder, sample_zip):
         assert message_count == 6
 
         titles = {
-            row["title"]
-            for row in conn.execute("SELECT title FROM conversations").fetchall()
+            row["title"] for row in conn.execute("SELECT title FROM conversations").fetchall()
         }
         assert titles == {"FastAPI 部署", "React 上传"}
 
@@ -126,8 +125,7 @@ def test_import_sharded_new_export_format(db, embedder, sharded_zip):
 
     with db.connect() as conn:
         titles = {
-            row["title"]
-            for row in conn.execute("SELECT title FROM conversations").fetchall()
+            row["title"] for row in conn.execute("SELECT title FROM conversations").fetchall()
         }
         assert titles == {"分片 A", "分片 B"}
         answers = [row["answer"] for row in conn.execute("SELECT answer FROM qa_pairs")]

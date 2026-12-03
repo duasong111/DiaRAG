@@ -129,9 +129,7 @@ def test_test_connection_reads_models() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/models"
         assert request.headers["Authorization"] == "Bearer sk-test"
-        return httpx.Response(
-            200, json={"data": [{"id": "model-b"}, {"id": "model-a"}]}
-        )
+        return httpx.Response(200, json={"data": [{"id": "model-b"}, {"id": "model-a"}]})
 
     llm = ChatLLM(
         api_key="sk-test",

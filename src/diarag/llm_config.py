@@ -1,3 +1,5 @@
+"""LLM 厂商预设、本机配置存储和热替换。"""
+
 from __future__ import annotations
 
 import json
@@ -172,9 +174,7 @@ class LLMConfigStore:
         if not isinstance(data, dict):
             return LLMConfig(**asdict(self.fallback))
 
-        base_url = normalize_base_url(
-            str(data.get("base_url") or self.fallback.base_url)
-        )
+        base_url = normalize_base_url(str(data.get("base_url") or self.fallback.base_url))
         provider = str(data.get("provider") or "").strip()
         if provider not in PROVIDER_MAP:
             provider = infer_provider(base_url)
@@ -184,9 +184,7 @@ class LLMConfigStore:
             api_key = self.fallback.api_key
         api_key = str(api_key).strip()
         # 页面留空表示沿用已有 key；只有地址也回到 .env 时才回退环境变量
-        if not api_key and base_url.rstrip("/") == normalize_base_url(
-            self.fallback.base_url
-        ):
+        if not api_key and base_url.rstrip("/") == normalize_base_url(self.fallback.base_url):
             api_key = self.fallback.api_key
 
         return LLMConfig(

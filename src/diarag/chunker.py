@@ -1,3 +1,5 @@
+"""问答切片：短答案整轮一个 chunk，长答案滑动窗口并保留问题前缀。"""
+
 from __future__ import annotations
 
 import re

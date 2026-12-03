@@ -1,3 +1,5 @@
+"""答案缓存：规范化问句、语义匹配、状态晋升与反馈。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,9 +9,10 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -28,8 +31,22 @@ _REFUSAL_RE = re.compile(
     re.IGNORECASE,
 )
 _GREETINGS = {
-    "你好", "您好", "hi", "hello", "谢谢", "多谢", "好的", "ok", "okk",
-    "继续", "嗯", "在吗", "测试", "test", "早", "晚安",
+    "你好",
+    "您好",
+    "hi",
+    "hello",
+    "谢谢",
+    "多谢",
+    "好的",
+    "ok",
+    "okk",
+    "继续",
+    "嗯",
+    "在吗",
+    "测试",
+    "test",
+    "早",
+    "晚安",
 }
 
 
@@ -40,11 +57,7 @@ def _now_iso() -> str:
 def normalize_question(text: str) -> str:
     """去掉大小写、空白和标点，用于识别“完全同一个问题”。"""
     text = unicodedata.normalize("NFKC", text or "").lower()
-    chars = [
-        ch
-        for ch in text
-        if not ch.isspace() and not unicodedata.category(ch).startswith("P")
-    ]
+    chars = [ch for ch in text if not ch.isspace() and not unicodedata.category(ch).startswith("P")]
     return "".join(chars)
 
 
@@ -197,9 +210,7 @@ class AnswerCache:
             batch = candidates[start : start + batch_size]
             vectors = self.embedder.embed_queries([item[1] for item in batch])
             with self.db.connect() as conn:
-                for (qhash, question, answer, as_of, qa_id, conv_id), vector in zip(
-                    batch, vectors
-                ):
+                for (qhash, question, answer, as_of, qa_id, conv_id), vector in zip(batch, vectors):
                     sources = [
                         {
                             "qa_pair_id": qa_id,
@@ -276,9 +287,7 @@ class AnswerCache:
                 hit.status, hit.confidence, hit.hit_count = status, confidence, hit_count
                 return CacheLookup("hit", hit, 1.0, "exact")
 
-        query_vector = np.asarray(
-            self.embedder.embed_query(question), dtype=np.float32
-        )
+        query_vector = np.asarray(self.embedder.embed_query(question), dtype=np.float32)
         matrix, ids = self._ensure_index()
         if matrix.shape[0] == 0:
             return CacheLookup("miss", None, 0.0, "empty_cache")
@@ -306,10 +315,7 @@ class AnswerCache:
                 status, confidence, hit_count = self._record_hit(conn, row)
                 hit.status, hit.confidence, hit.hit_count = status, confidence, hit_count
                 return CacheLookup("hit", hit, similarity, "semantic_active")
-            if (
-                row["status"] == "candidate"
-                and similarity >= self.candidate_hit_threshold
-            ):
+            if row["status"] == "candidate" and similarity >= self.candidate_hit_threshold:
                 status, confidence, hit_count = self._record_hit(conn, row)
                 hit.status, hit.confidence, hit.hit_count = status, confidence, hit_count
                 return CacheLookup("hit", hit, similarity, "semantic_candidate")
@@ -351,8 +357,7 @@ class AnswerCache:
         now = _now_iso()
         with self.db.connect() as conn:
             existing = conn.execute(
-                "SELECT id, status FROM answer_cache "
-                "WHERE user_id = ? AND question_hash = ?",
+                "SELECT id, status FROM answer_cache WHERE user_id = ? AND question_hash = ?",
                 (self.user_id, qhash),
             ).fetchone()
             if existing is not None:
@@ -474,9 +479,7 @@ class AnswerCache:
             "estimated_tokens_saved": hits * 1200,
         }
 
-    def list_entries(
-        self, *, status: str | None = None, limit: int = 100
-    ) -> list[dict]:
+    def list_entries(self, *, status: str | None = None, limit: int = 100) -> list[dict]:
         sql = (
             "SELECT id, canonical_question, status, confidence, hit_count, "
             "       positive_feedback, negative_feedback, as_of, source_kind, "

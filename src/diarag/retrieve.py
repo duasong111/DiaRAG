@@ -1,8 +1,10 @@
+"""混合检索：向量 top-k + FTS5 top-k，RRF 融合。"""
+
 from __future__ import annotations
 
 import sqlite3
 import threading
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -18,7 +20,9 @@ class Retriever:
     单机几十万 chunk 以内足够用；更大规模应换 pgvector / Qdrant。
     """
 
-    def __init__(self, db: Database, embedder: Embedder, *, user_id: str = "local", rrf_k: int = 60):
+    def __init__(
+        self, db: Database, embedder: Embedder, *, user_id: str = "local", rrf_k: int = 60
+    ):
         self.db = db
         self.embedder = embedder
         self.user_id = user_id
@@ -158,9 +162,7 @@ class Retriever:
         self, conn: sqlite3.Connection, query: str, *, source: str | None, limit: int
     ) -> list[str]:
         if len(query) < 3:
-            escaped = (
-                query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            )
+            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             sql = (
                 "SELECT c.id FROM chunks c "
                 "JOIN conversations cv ON cv.id = c.conversation_id "

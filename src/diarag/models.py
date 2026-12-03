@@ -1,3 +1,5 @@
+"""内部数据模型：解析结果、切片、检索与记忆命中。"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

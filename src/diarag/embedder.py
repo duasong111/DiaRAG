@@ -1,3 +1,5 @@
+"""嵌入 provider：fastembed / sentence-transformers / hash 兜底。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +9,7 @@ import os
 import re
 import threading
 from abc import ABC, abstractmethod
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 
@@ -28,8 +30,7 @@ class Embedder(ABC):
     query_prefix: str = ""
 
     @abstractmethod
-    def embed(self, texts: Sequence[str]) -> list[np.ndarray]:
-        ...
+    def embed(self, texts: Sequence[str]) -> list[np.ndarray]: ...
 
     def embed_query(self, text: str) -> np.ndarray:
         return self.embed_queries([text])[0]
@@ -98,9 +99,7 @@ class FastEmbedEmbedder(Embedder):
         from fastembed import TextEmbedding  # 延迟导入，未安装时由上层降级
 
         kwargs = {"threads": threads} if threads else {}
-        self._model = TextEmbedding(
-            model_name=model_name, cache_dir=cache_dir, **kwargs
-        )
+        self._model = TextEmbedding(model_name=model_name, cache_dir=cache_dir, **kwargs)
         self.name = f"fastembed:{model_name}"
         probe = next(iter(self._model.embed(["dimension probe"])))
         self.dim = int(np.asarray(probe).size)
@@ -139,9 +138,7 @@ _EMBEDDER_CACHE: dict[tuple, Embedder] = {}
 _CACHE_LOCK = threading.Lock()
 
 
-def _build_one(
-    provider: str, model: str, cache_dir: str | None, threads: int | None
-) -> Embedder:
+def _build_one(provider: str, model: str, cache_dir: str | None, threads: int | None) -> Embedder:
     if provider == "hash":
         return HashEmbedder()
     if provider == "fastembed":
@@ -184,7 +181,9 @@ def get_embedder(settings: Settings) -> Embedder:
                 last_error = exc
                 logger.warning("Embedding provider %s 不可用: %s", candidate, exc)
 
-        logger.warning("全部 embedding provider 不可用，回退到 hash（检索质量有限）: %s", last_error)
+        logger.warning(
+            "全部 embedding provider 不可用，回退到 hash（检索质量有限）: %s", last_error
+        )
         embedder = HashEmbedder()
         _EMBEDDER_CACHE[key] = embedder
         return embedder

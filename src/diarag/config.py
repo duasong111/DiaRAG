@@ -1,3 +1,5 @@
+"""运行配置：环境变量、.env 加载和默认路径。"""
+
 from __future__ import annotations
 
 import os
@@ -6,10 +8,30 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = PACKAGE_ROOT.parent.parent
 
-# 读取项目根目录 .env（不覆盖已存在的环境变量）
-load_dotenv(PROJECT_ROOT / ".env", override=False)
+# 读取 .env（优先项目根目录，其次当前工作目录；不覆盖已存在的环境变量）
+_ENV_FILE = PROJECT_ROOT / ".env"
+if not _ENV_FILE.is_file():
+    _ENV_FILE = Path.cwd() / ".env"
+load_dotenv(_ENV_FILE, override=False)
+
+
+def _default_data_dir() -> Path:
+    """源码运行时用仓库下的 data/；安装后（没有 pyproject.toml）用 ~/.diarag。"""
+    if (PROJECT_ROOT / "pyproject.toml").is_file():
+        return PROJECT_ROOT / "data"
+    return Path.home() / ".diarag"
+
+
+def find_static_dir() -> Path:
+    """定位前端静态目录：源码在仓库 index/，wheel 安装在 site-packages/index。"""
+    candidates = [PROJECT_ROOT / "index", PACKAGE_ROOT.parent / "index"]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
 
 
 def _env(name: str, default: str) -> str:
@@ -56,13 +78,15 @@ class Settings:
     llm_max_tokens: int = 1200
 
     @classmethod
-    def from_env(cls) -> "Settings":
-        data_dir = Path(_env("DIARAG_DATA_DIR", str(PROJECT_ROOT / "data"))).expanduser().resolve()
+    def from_env(cls) -> Settings:
+        data_dir = Path(_env("DIARAG_DATA_DIR", str(_default_data_dir()))).expanduser().resolve()
         db_path = Path(_env("DIARAG_DB_PATH", str(data_dir / "diarag.db"))).expanduser().resolve()
-        upload_dir = Path(_env("DIARAG_UPLOAD_DIR", str(data_dir / "uploads"))).expanduser().resolve()
-        model_cache_dir = Path(
-            _env("DIARAG_MODEL_CACHE_DIR", str(data_dir / "models"))
-        ).expanduser().resolve()
+        upload_dir = (
+            Path(_env("DIARAG_UPLOAD_DIR", str(data_dir / "uploads"))).expanduser().resolve()
+        )
+        model_cache_dir = (
+            Path(_env("DIARAG_MODEL_CACHE_DIR", str(data_dir / "models"))).expanduser().resolve()
+        )
         return cls(
             data_dir=data_dir,
             db_path=db_path,
@@ -81,7 +105,9 @@ class Settings:
             port=_env_int("DIARAG_PORT", 8000),
             embed_threads=_env_int("DIARAG_EMBED_THREADS", 0),
             llm_api_key=_env("DIARAG_LLM_API_KEY", _env("LLM_API_KEY", "")).strip(),
-            llm_base_url=_env("DIARAG_LLM_BASE_URL", _env("LLM_BASE_URL", "https://api.deepseek.com")).strip(),
+            llm_base_url=_env(
+                "DIARAG_LLM_BASE_URL", _env("LLM_BASE_URL", "https://api.deepseek.com")
+            ).strip(),
             llm_model=_env("DIARAG_LLM_MODEL", _env("LLM_MODEL_ID", "deepseek-chat")).strip(),
             llm_timeout_sec=_env_float("DIARAG_LLM_TIMEOUT_SEC", 90.0),
             llm_max_tokens=_env_int("DIARAG_LLM_MAX_TOKENS", 1200),

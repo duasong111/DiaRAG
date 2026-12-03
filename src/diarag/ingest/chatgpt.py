@@ -1,12 +1,15 @@
+"""ChatGPT 导出解析：mapping 树 → 激活分支 → 问答。"""
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, BinaryIO, Iterator
+from typing import Any, BinaryIO
 
 import ijson
 
@@ -44,9 +47,7 @@ class _LimitedReader:
                     f"conversations 数据解压后超过大小限制（{self._limit} bytes）"
                 )
         elif self._total > self._limit:
-            raise ExportFormatError(
-                f"conversations 数据解压后超过大小限制（{self._limit} bytes）"
-            )
+            raise ExportFormatError(f"conversations 数据解压后超过大小限制（{self._limit} bytes）")
         return data
 
 
@@ -81,9 +82,7 @@ def _find_conversation_members(infos: list[zipfile.ZipInfo]) -> list[str]:
     )
 
 
-def iter_export_conversations(
-    path: str | Path, *, max_json_bytes: int
-) -> Iterator[dict[str, Any]]:
+def iter_export_conversations(path: str | Path, *, max_json_bytes: int) -> Iterator[dict[str, Any]]:
     """流式遍历导出文件中的所有会话（支持旧版单文件与新版分片）。"""
     p = Path(path)
     if not p.exists():
@@ -100,22 +99,16 @@ def iter_export_conversations(
             for name in members:
                 info = zf.getinfo(name)
                 if info.file_size > budget[0]:
-                    raise ExportFormatError(
-                        f"导出数据超过大小限制（{max_json_bytes} bytes）"
-                    )
+                    raise ExportFormatError(f"导出数据超过大小限制（{max_json_bytes} bytes）")
                 with zf.open(name) as raw:
-                    yield from iter_raw_conversations(
-                        _LimitedReader(raw, max_json_bytes, budget)
-                    )
+                    yield from iter_raw_conversations(_LimitedReader(raw, max_json_bytes, budget))
         return
 
     if suffix == ".json":
         if p.stat().st_size > max_json_bytes:
             raise ExportFormatError("conversations.json 超过大小限制")
         with p.open("rb") as raw:
-            yield from iter_raw_conversations(
-                _LimitedReader(raw, max_json_bytes, [max_json_bytes])
-            )
+            yield from iter_raw_conversations(_LimitedReader(raw, max_json_bytes, [max_json_bytes]))
         return
 
     raise ExportFormatError("仅支持 ChatGPT 导出的 .zip 或 .json 文件")
@@ -159,9 +152,7 @@ def _guess_leaf(mapping: dict[str, Any]) -> str | None:
             return node_id
     # 新版导出可能没有 children，用 parent 关系反推叶子
     parents = {
-        node.get("parent")
-        for node in mapping.values()
-        if isinstance(node.get("parent"), str)
+        node.get("parent") for node in mapping.values() if isinstance(node.get("parent"), str)
     }
     leaves = [node_id for node_id in mapping if node_id not in parents]
     if leaves:

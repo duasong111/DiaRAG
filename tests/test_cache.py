@@ -53,20 +53,26 @@ def test_normalize_question_ignores_case_space_and_punctuation():
 
 def test_build_filters_quality_and_dedupes(db, embedder):
     _seed_qa(
-        db, "qa1", "c1",
+        db,
+        "qa1",
+        "c1",
         "FastAPI 怎么部署？",
         "使用 uvicorn 启动 FastAPI，并配置好反向代理。",
         "2024-01-01T00:00:00+00:00",
     )
     _seed_qa(
-        db, "qa2", "c2",
+        db,
+        "qa2",
+        "c2",
         "FastAPI 怎么部署？",
         "更新后的回答：使用 uvicorn 启动，再用 systemd 守护进程。",
         "2025-01-01T00:00:00+00:00",
     )
     _seed_qa(db, "qa3", "c3", "你好", "你好，有什么可以帮你？" * 3, "2024-01-01T00:00:00+00:00")
     _seed_qa(
-        db, "qa4", "c4",
+        db,
+        "qa4",
+        "c4",
         "这个怎么处理？",
         "作为一个 AI 语言模型，我无法帮助你处理这个问题。",
         "2024-01-01T00:00:00+00:00",
@@ -136,13 +142,9 @@ def test_semantic_thresholds(db, embedder):
 def test_history_tier_returns_entry_with_time(db, embedder):
     fixed = FixedEmbedder([1.0, 0.0])
     as_of = "2025-03-08T10:00:00+00:00"
-    _insert_cache_entry(
-        db, fixed, "FastAPI 怎么部署？", "使用 uvicorn 启动。", [1.0, 0.0]
-    )
+    _insert_cache_entry(db, fixed, "FastAPI 怎么部署？", "使用 uvicorn 启动。", [1.0, 0.0])
     with db.connect() as conn:
-        conn.execute(
-            "UPDATE answer_cache SET as_of = ? WHERE user_id = 'local'", (as_of,)
-        )
+        conn.execute("UPDATE answer_cache SET as_of = ? WHERE user_id = 'local'", (as_of,))
 
     vector = [0.8, 0.6]
     cache = AnswerCache(db, FixedEmbedder(vector))
@@ -159,9 +161,7 @@ def test_history_tier_returns_entry_with_time(db, embedder):
 
 def test_time_sensitive_question_is_never_direct_hit(db, embedder):
     fixed = FixedEmbedder([1.0, 0.0])
-    _insert_cache_entry(
-        db, fixed, "FastAPI 最新版本是多少？", "最新版本是 0.115。", [1.0, 0.0]
-    )
+    _insert_cache_entry(db, fixed, "FastAPI 最新版本是多少？", "最新版本是 0.115。", [1.0, 0.0])
     cache = AnswerCache(db, FixedEmbedder([1.0, 0.0]))
     result = cache.lookup("FastAPI 最新版本是多少？")
     assert result.decision == "weak"

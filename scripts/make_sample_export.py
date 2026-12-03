@@ -56,8 +56,14 @@ def build_sample() -> list[dict]:
             "sample-fastapi",
             "FastAPI 部署与数据库",
             [
-                ("FastAPI 怎么部署？", "用 uvicorn 启动，例如 uvicorn main:app --host 0.0.0.0 --port 8000。"),
-                ("数据库怎么选？", "单机推荐 SQLite 并开启 WAL 模式；多用户并发再上 PostgreSQL + pgvector。"),
+                (
+                    "FastAPI 怎么部署？",
+                    "用 uvicorn 启动，例如 uvicorn main:app --host 0.0.0.0 --port 8000。",
+                ),
+                (
+                    "数据库怎么选？",
+                    "单机推荐 SQLite 并开启 WAL 模式；多用户并发再上 PostgreSQL + pgvector。",
+                ),
             ],
             1700000000.0,
         ),
@@ -65,7 +71,10 @@ def build_sample() -> list[dict]:
             "sample-react",
             "React 上传组件",
             [
-                ("React 上传组件怎么写？", "用 input type=file 配合 FormData，把文件 POST 到后端接口。"),
+                (
+                    "React 上传组件怎么写？",
+                    "用 input type=file 配合 FormData，把文件 POST 到后端接口。",
+                ),
             ],
             1700001000.0,
         ),
@@ -74,7 +83,10 @@ def build_sample() -> list[dict]:
             "Git 常用操作",
             [
                 ("怎么撤销最近一次提交？", "git reset --soft HEAD~1 保留改动；--hard 会丢弃改动。"),
-                ("怎么查看某个文件的修改历史？", "git log -p -- path/to/file 可以查看该文件的完整提交与差异。"),
+                (
+                    "怎么查看某个文件的修改历史？",
+                    "git log -p -- path/to/file 可以查看该文件的完整提交与差异。",
+                ),
             ],
             1700002000.0,
         ),

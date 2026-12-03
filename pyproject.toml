@@ -4,10 +4,36 @@ build-backend = "hatchling.build"
 
 [project]
 name = "diarag"
-version = "0.1.0"
-description = "Personal AI conversation memory: import ChatGPT exports, retrieve with RAG, expose via MCP."
+dynamic = ["version"]
+description = "Local-first personal AI conversation memory: import ChatGPT / Grok exports, retrieve with RAG, expose via MCP."
 readme = "README.md"
 requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "DiaRAG contributors" }]
+keywords = [
+  "rag",
+  "chatgpt",
+  "grok",
+  "mcp",
+  "sqlite",
+  "personal-knowledge-base",
+  "llm",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Framework :: FastAPI",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Utilities",
+  "Typing :: Typed",
+]
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
@@ -22,14 +48,33 @@ dependencies = [
 [project.optional-dependencies]
 fastembed = ["fastembed>=0.4"]
 sentence-transformers = ["sentence-transformers>=2.7"]
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "httpx>=0.27", "ruff>=0.6"]
 
 [project.scripts]
 diarag = "diarag.cli:main"
 
+[tool.hatch.version]
+path = "src/diarag/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/diarag"]
+
+# 前端是零构建静态文件，随 wheel 一起安装到 site-packages/index
+[tool.hatch.build.targets.wheel.force-include]
+"index" = "index"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = [".venv", "data", "samples"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

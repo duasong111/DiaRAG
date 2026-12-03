@@ -1,3 +1,5 @@
+"""OpenAI 兼容 LLM 客户端：chat / models / 连通性测试。"""
+
 from __future__ import annotations
 
 import time
@@ -133,7 +135,11 @@ class ChatLLM:
         try:
             models = self.list_models()
             latency = int((time.monotonic() - started) * 1000)
-            message = f"连接成功，可用模型 {len(models)} 个" if models else "连接成功（该接口未返回模型列表）"
+            message = (
+                f"连接成功，可用模型 {len(models)} 个"
+                if models
+                else "连接成功（该接口未返回模型列表）"
+            )
             return {
                 "ok": True,
                 "message": message,
@@ -144,7 +150,7 @@ class ChatLLM:
             if exc.status_code in (401, 403):
                 return {
                     "ok": False,
-                    "message": "API Key 无效或没有权限（HTTP %d）" % exc.status_code,
+                    "message": f"API Key 无效或没有权限（HTTP {exc.status_code}）",
                     "models": [],
                     "latency_ms": int((time.monotonic() - started) * 1000),
                 }
@@ -168,7 +174,7 @@ class ChatLLM:
             self.chat([{"role": "user", "content": "ping"}], max_tokens=1)
         except LLMHTTPError as exc:
             message = (
-                "API Key 无效或没有权限（HTTP %d）" % exc.status_code
+                f"API Key 无效或没有权限（HTTP {exc.status_code}）"
                 if exc.status_code in (401, 403)
                 else str(exc)
             )

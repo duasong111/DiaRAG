@@ -1,3 +1,5 @@
+"""长短期记忆：会话窗口、长期记忆召回、强化与遗忘。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -42,7 +44,7 @@ def _days_since(value: str | None, now: datetime) -> float:
 
 
 def _content_hash(kind: str, content: str) -> str:
-    return hashlib.sha1(f"{kind}\x1f{content}".encode("utf-8")).hexdigest()
+    return hashlib.sha1(f"{kind}\x1f{content}".encode()).hexdigest()
 
 
 class MemoryStore:
@@ -71,7 +73,14 @@ class MemoryStore:
                 "INSERT INTO sessions "
                 "(id, user_id, client, created_at, last_active_at, metadata_json) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (session_id, self.user_id, client, now, now, json.dumps(metadata or {}, ensure_ascii=False)),
+                (
+                    session_id,
+                    self.user_id,
+                    client,
+                    now,
+                    now,
+                    json.dumps(metadata or {}, ensure_ascii=False),
+                ),
             )
         return session_id
 
@@ -93,10 +102,14 @@ class MemoryStore:
                 "VALUES (?, ?, ?, ?, ?)",
                 (turn_id, session_id, role, content, now),
             )
-            conn.execute(
-                "UPDATE sessions SET last_active_at = ? WHERE id = ?", (now, session_id)
-            )
-        return {"id": turn_id, "session_id": session_id, "role": role, "content": content, "created_at": now}
+            conn.execute("UPDATE sessions SET last_active_at = ? WHERE id = ?", (now, session_id))
+        return {
+            "id": turn_id,
+            "session_id": session_id,
+            "role": role,
+            "content": content,
+            "created_at": now,
+        }
 
     def get_short_term(self, session_id: str, *, limit: int = 50) -> list[dict]:
         cutoff = (_now() - timedelta(hours=self.short_term_ttl_hours)).isoformat()

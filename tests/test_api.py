@@ -123,9 +123,7 @@ def test_chat_endpoint_with_fake_llm(settings, sample_zip, fake_llm):
         assert job["status"] == "success"
 
         client.app.state.chat.llm = fake_llm
-        chat = client.post(
-            "/api/chat", json={"question": "FastAPI 怎么部署？", "top_k": 5}
-        )
+        chat = client.post("/api/chat", json={"question": "FastAPI 怎么部署？", "top_k": 5})
         assert chat.status_code == 200
         data = chat.json()
         assert "uvicorn" in data["answer"]
@@ -185,12 +183,8 @@ def test_cache_build_chat_hit_and_feedback(settings, sample_zip, fake_llm):
         assert fake_llm.calls == 0
 
         cache_id = data["cache"]["id"]
-        feedback = client.post(
-            f"/api/cache/{cache_id}/feedback", json={"helpful": True}
-        ).json()
+        feedback = client.post(f"/api/cache/{cache_id}/feedback", json={"helpful": True}).json()
         assert feedback["status"] == "active"
 
-        lookup = client.get(
-            "/api/cache/lookup", params={"q": "FastAPI 怎么部署？"}
-        ).json()
+        lookup = client.get("/api/cache/lookup", params={"q": "FastAPI 怎么部署？"}).json()
         assert lookup["decision"] == "hit"

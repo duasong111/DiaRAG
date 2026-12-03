@@ -59,9 +59,7 @@ def test_decay_archives_stale_untouched_memory(db, embedder):
     assert result["archived"] == 1
 
     with db.connect() as conn:
-        row = conn.execute(
-            "SELECT status FROM memories WHERE id = ?", (memory_id,)
-        ).fetchone()
+        row = conn.execute("SELECT status FROM memories WHERE id = ?", (memory_id,)).fetchone()
     assert row["status"] == "archived"
 
 
@@ -72,7 +70,9 @@ def test_prune_short_term_removes_expired_turns(db, embedder):
 
     old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
     with db.connect() as conn:
-        conn.execute("UPDATE session_turns SET created_at = ? WHERE session_id = ?", (old, session_id))
+        conn.execute(
+            "UPDATE session_turns SET created_at = ? WHERE session_id = ?", (old, session_id)
+        )
         conn.execute("UPDATE sessions SET last_active_at = ? WHERE id = ?", (old, session_id))
 
     result = store.prune_short_term()
@@ -82,7 +82,5 @@ def test_prune_short_term_removes_expired_turns(db, embedder):
 
 def _strength(db, memory_id: str) -> float:
     with db.connect() as conn:
-        row = conn.execute(
-            "SELECT strength FROM memories WHERE id = ?", (memory_id,)
-        ).fetchone()
+        row = conn.execute("SELECT strength FROM memories WHERE id = ?", (memory_id,)).fetchone()
     return float(row["strength"])

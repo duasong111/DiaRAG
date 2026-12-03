@@ -1,9 +1,12 @@
+"""Grok 导出解析：responses 链 → 激活分支 → 问答。"""
+
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, BinaryIO, Iterator
+from typing import Any, BinaryIO
 
 import ijson
 
@@ -11,9 +14,9 @@ from ..models import ParsedConversation, ParsedMessage
 from .chatgpt import (
     MAX_ZIP_MEMBERS,
     ExportFormatError,
-    _LimitedReader,
     _build_qa_pairs,
     _hash_json,
+    _LimitedReader,
 )
 
 try:  # ijson 不同版本导出位置略有差异
@@ -93,9 +96,7 @@ def _terminal_id(responses: list[dict[str, Any]]) -> str | None:
         for response in responses
         if response.get("parent_response_id")
     }
-    terminals = [
-        response for response in responses if response["_id"] not in parent_ids
-    ]
+    terminals = [response for response in responses if response["_id"] not in parent_ids]
     if not terminals:
         return responses[-1]["_id"]
     order = {response["_id"]: index for index, response in enumerate(responses)}
@@ -133,9 +134,7 @@ def _active_responses(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return path
 
 
-def parse_grok_conversation(
-    raw: dict[str, Any], *, source: str = "grok"
-) -> ParsedConversation:
+def parse_grok_conversation(raw: dict[str, Any], *, source: str = "grok") -> ParsedConversation:
     conversation = raw.get("conversation")
     if not isinstance(conversation, dict):
         raise ExportFormatError("Grok 会话缺少 conversation 结构")
@@ -201,15 +200,9 @@ def parse_grok_conversation(
 
 def _find_backend_member(infos: list[zipfile.ZipInfo]) -> str:
     names = [info.filename for info in infos if not info.is_dir()]
-    exact = [
-        name
-        for name in names
-        if name.rsplit("/", 1)[-1] == GROK_BACKEND_JSON
-    ]
+    exact = [name for name in names if name.rsplit("/", 1)[-1] == GROK_BACKEND_JSON]
     if not exact:
-        raise ExportFormatError(
-            f"压缩包中没有 {GROK_BACKEND_JSON}，请确认是 Grok 导出的 zip"
-        )
+        raise ExportFormatError(f"压缩包中没有 {GROK_BACKEND_JSON}，请确认是 Grok 导出的 zip")
     exact.sort(key=lambda name: (name.count("/"), len(name)))
     return exact[0]
 
@@ -221,9 +214,7 @@ def _iter_stream(stream: BinaryIO) -> Iterator[dict[str, Any]]:
         raise ExportFormatError(f"{GROK_BACKEND_JSON} 解析失败: {exc}") from exc
 
 
-def iter_grok_conversations(
-    path: str | Path, *, max_json_bytes: int
-) -> Iterator[dict[str, Any]]:
+def iter_grok_conversations(path: str | Path, *, max_json_bytes: int) -> Iterator[dict[str, Any]]:
     """流式遍历 Grok 导出中的 conversations 数组。"""
     p = Path(path)
     if not p.exists():
@@ -238,22 +229,16 @@ def iter_grok_conversations(
             member = _find_backend_member(infos)
             info = zf.getinfo(member)
             if info.file_size > max_json_bytes:
-                raise ExportFormatError(
-                    f"导出数据超过大小限制（{max_json_bytes} bytes）"
-                )
+                raise ExportFormatError(f"导出数据超过大小限制（{max_json_bytes} bytes）")
             with zf.open(member) as raw:
-                yield from _iter_stream(
-                    _LimitedReader(raw, max_json_bytes, [max_json_bytes])
-                )
+                yield from _iter_stream(_LimitedReader(raw, max_json_bytes, [max_json_bytes]))
         return
 
     if suffix == ".json":
         if p.stat().st_size > max_json_bytes:
             raise ExportFormatError(f"{GROK_BACKEND_JSON} 超过大小限制")
         with p.open("rb") as raw:
-            yield from _iter_stream(
-                _LimitedReader(raw, max_json_bytes, [max_json_bytes])
-            )
+            yield from _iter_stream(_LimitedReader(raw, max_json_bytes, [max_json_bytes]))
         return
 
     raise ExportFormatError("仅支持 Grok 导出的 .zip 或 .json 文件")

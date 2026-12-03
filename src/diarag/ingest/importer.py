@@ -1,3 +1,5 @@
+"""导入编排：识别来源、幂等 upsert、切片和嵌入。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -5,10 +7,10 @@ import json
 import re
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
@@ -55,17 +57,13 @@ def detect_export_source(path: str | Path) -> str | None:
         try:
             with zipfile.ZipFile(p) as zf:
                 leaves = {
-                    info.filename.rsplit("/", 1)[-1]
-                    for info in zf.infolist()
-                    if not info.is_dir()
+                    info.filename.rsplit("/", 1)[-1] for info in zf.infolist() if not info.is_dir()
                 }
         except (OSError, zipfile.BadZipFile):
             return None
         if GROK_BACKEND_JSON in leaves:
             return "grok"
-        if "conversations.json" in leaves or any(
-            _CHATGPT_FILE_RE.match(name) for name in leaves
-        ):
+        if "conversations.json" in leaves or any(_CHATGPT_FILE_RE.match(name) for name in leaves):
             return "chatgpt"
         return None
     if suffix == ".json":
@@ -137,14 +135,10 @@ class Importer:
             if detected is not None:
                 effective_source = detected
         if effective_source == "grok":
-            raw_iter = iter_grok_conversations(
-                path, max_json_bytes=self.max_json_bytes
-            )
+            raw_iter = iter_grok_conversations(path, max_json_bytes=self.max_json_bytes)
             parser = parse_grok_conversation
         else:
-            raw_iter = iter_export_conversations(
-                path, max_json_bytes=self.max_json_bytes
-            )
+            raw_iter = iter_export_conversations(path, max_json_bytes=self.max_json_bytes)
             parser = parse_conversation
         report.source = effective_source
 
@@ -161,9 +155,7 @@ class Importer:
                 if not conversation.qa_pairs:
                     report.conversations_skipped += 1
                 else:
-                    chunk_count = self._store_conversation(
-                        conversation, user, effective_source
-                    )
+                    chunk_count = self._store_conversation(conversation, user, effective_source)
                     if chunk_count is None:
                         report.conversations_skipped += 1
                     else:
@@ -233,9 +225,7 @@ class Importer:
             raise ValueError("question 和 answer 都不能为空")
         user = user_id or self.user_id
         now = as_of or _now_iso()
-        digest = hashlib.sha1(
-            f"{question}\n{answer}".encode("utf-8")
-        ).hexdigest()
+        digest = hashlib.sha1(f"{question}\n{answer}".encode()).hexdigest()
         conversation = ParsedConversation(
             source=source,
             source_conv_id=f"qa-{digest[:16]}",
@@ -412,8 +402,15 @@ class Importer:
                         char_count,
                         imported_at,
                     )
-                    for (chunk_id, qa_id, conv_id, user_id, ordinal, text, char_count), vector
-                    in zip(chunk_meta, vectors)
+                    for (
+                        chunk_id,
+                        qa_id,
+                        conv_id,
+                        user_id,
+                        ordinal,
+                        text,
+                        char_count,
+                    ), vector in zip(chunk_meta, vectors)
                 ]
                 conn.executemany(
                     "INSERT INTO chunks "
@@ -438,9 +435,7 @@ class Importer:
         for start in range(0, len(chunk_ids), 500):
             batch = chunk_ids[start : start + 500]
             placeholders = ",".join("?" for _ in batch)
-            conn.execute(
-                f"DELETE FROM chunks_fts WHERE chunk_id IN ({placeholders})", batch
-            )
+            conn.execute(f"DELETE FROM chunks_fts WHERE chunk_id IN ({placeholders})", batch)
         conn.execute("DELETE FROM chunks WHERE conversation_id = ?", (conv_id,))
         # 会话被重新导入时，引用它问答的缓存条目也失效
         qa_ids = [

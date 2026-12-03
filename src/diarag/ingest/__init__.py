@@ -1,3 +1,5 @@
+"""导出解析器公共入口。"""
+
 from __future__ import annotations
 
 from .chatgpt import (

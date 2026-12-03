@@ -1,3 +1,5 @@
+"""FastAPI 应用：页面、导入、问答、记忆、缓存和 LLM 配置。"""
+
 from __future__ import annotations
 
 import json
@@ -15,17 +17,18 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .. import __version__
 from ..cache import AnswerCache
 from ..chat import RAGChat
-from ..config import PROJECT_ROOT, Settings
+from ..config import Settings, find_static_dir
 from ..db import Database
 from ..embedder import get_embedder
 from ..ingest.importer import Importer
 from ..llm import ChatLLM, LLMError
 from ..llm_config import (
+    PROVIDERS,
     LLMConfig,
     LLMConfigStore,
-    PROVIDERS,
     build_chat_llm,
     infer_provider,
     merge_config,
@@ -34,8 +37,8 @@ from ..llm_config import (
 from ..memory import MemoryStore
 from ..retrieve import Retriever
 
-# 前端放在项目根目录 index/ 下，方便直接改
-STATIC_DIR = PROJECT_ROOT / "index"
+# 源码在仓库 index/，wheel 安装在 site-packages/index
+STATIC_DIR = find_static_dir()
 ALLOWED_SUFFIXES = {".zip", ".json"}
 
 
@@ -132,9 +135,7 @@ def _update_job(
         return
     params.append(job_id)
     with db.connect() as conn:
-        conn.execute(
-            f"UPDATE import_jobs SET {', '.join(assignments)} WHERE id = ?", params
-        )
+        conn.execute(f"UPDATE import_jobs SET {', '.join(assignments)} WHERE id = ?", params)
 
 
 def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, source: str) -> None:
@@ -165,9 +166,7 @@ def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, so
                     ),
                 )
 
-        report = importer.import_path(
-            path, user_id=user_id, source=source, progress=progress
-        )
+        report = importer.import_path(path, user_id=user_id, source=source, progress=progress)
         message = (
             f"导入完成（{report.source or source}）："
             f"新增 {report.conversations_imported} 个会话，"
@@ -204,9 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.db = Database(settings.db_path)
         app.state.embedder = get_embedder(settings)
-        app.state.retriever = Retriever(
-            app.state.db, app.state.embedder, user_id=settings.user_id
-        )
+        app.state.retriever = Retriever(app.state.db, app.state.embedder, user_id=settings.user_id)
         app.state.memory = MemoryStore(
             app.state.db,
             app.state.embedder,
@@ -225,9 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.data_dir / "llm_config.json", fallback=env_config
         )
         app.state.llm = build_chat_llm(app.state.llm_config_store.load())
-        app.state.cache = AnswerCache(
-            app.state.db, app.state.embedder, user_id=settings.user_id
-        )
+        app.state.cache = AnswerCache(app.state.db, app.state.embedder, user_id=settings.user_id)
         app.state.chat = RAGChat(
             app.state.retriever,
             app.state.memory,
@@ -236,7 +231,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         yield
 
-    app = FastAPI(title="DiaRAG", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="DiaRAG", version=__version__, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     # ------------------------------------------------------------- pages
@@ -443,9 +438,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return data
 
     @app.post("/api/cache/{cache_id}/feedback")
-    def cache_feedback(
-        request: Request, cache_id: str, payload: CacheFeedback
-    ) -> dict:
+    def cache_feedback(request: Request, cache_id: str, payload: CacheFeedback) -> dict:
         result = request.app.state.cache.feedback(cache_id, payload.helpful)
         if result is None:
             raise HTTPException(status_code=404, detail="缓存条目不存在")
@@ -454,9 +447,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ----------------------------------------------------------- sessions
 
     @app.get("/api/sessions")
-    def list_sessions(
-        request: Request, limit: int = Query(50, ge=1, le=200)
-    ) -> dict:
+    def list_sessions(request: Request, limit: int = Query(50, ge=1, le=200)) -> dict:
         sessions = request.app.state.memory.list_sessions(limit=limit)
         return {"count": len(sessions), "sessions": sessions}
 
@@ -470,9 +461,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/sessions/{session_id}/turns")
     def append_turn(request: Request, session_id: str, payload: TurnCreate) -> dict:
         try:
-            return request.app.state.memory.append_turn(
-                session_id, payload.role, payload.content
-            )
+            return request.app.state.memory.append_turn(session_id, payload.role, payload.content)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="会话不存在") from exc
 
@@ -529,9 +518,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         kind: str | None = Query(None),
         limit: int = Query(100, ge=1, le=500),
     ) -> dict:
-        memories = request.app.state.memory.list_memories(
-            status=status, kind=kind, limit=limit
-        )
+        memories = request.app.state.memory.list_memories(status=status, kind=kind, limit=limit)
         return {"count": len(memories), "memories": memories}
 
     @app.post("/api/memories/{memory_id}/reinforce")

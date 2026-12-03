@@ -87,9 +87,7 @@ def test_cache_hit_skips_llm(db, embedder, sample_zip, fake_llm):
     built = cache.build_from_qa_pairs()
     assert built["inserted"] == 3
 
-    chat = RAGChat(
-        Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache
-    )
+    chat = RAGChat(Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache)
     result = chat.answer("FastAPI 怎么部署？")
 
     assert result["cached"] is True
@@ -106,9 +104,7 @@ def test_cache_miss_calls_llm_then_repeat_hits(db, embedder, sample_zip, fake_ll
     cache = AnswerCache(db, embedder)
     cache.build_from_qa_pairs()
 
-    chat = RAGChat(
-        Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache
-    )
+    chat = RAGChat(Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache)
     first = chat.answer("量子纠缠的物理原理是什么？")
     assert first["cached"] is False
     assert fake_llm.calls == 1
@@ -124,9 +120,7 @@ def test_cache_can_be_disabled_per_request(db, embedder, sample_zip, fake_llm):
     cache = AnswerCache(db, embedder)
     cache.build_from_qa_pairs()
 
-    chat = RAGChat(
-        Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache
-    )
+    chat = RAGChat(Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache)
     result = chat.answer("FastAPI 怎么部署？", use_cache=False)
 
     assert result["cached"] is False
@@ -151,9 +145,7 @@ def test_similar_history_returns_old_answer_with_time(db, embedder, fake_llm):
     assert cache_id
     cache.feedback(cache_id, helpful=True)  # candidate → active
 
-    chat = RAGChat(
-        Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache
-    )
+    chat = RAGChat(Retriever(db, embedder), MemoryStore(db, embedder), fake_llm, cache=cache)
     result = chat.answer("接口服务怎么上线")
 
     assert result["cached"] is True
