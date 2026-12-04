@@ -53,6 +53,11 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _chat_backend() -> str:
+    value = _env("DIARAG_CHAT_BACKEND", "builtin").strip().lower()
+    return value if value in {"builtin", "langchain"} else "builtin"
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -76,6 +81,8 @@ class Settings:
     llm_model: str = "deepseek-chat"
     llm_timeout_sec: float = 90.0
     llm_max_tokens: int = 1200
+    # 问答后端：builtin = 现有实现；langchain = LangChain 适配层
+    chat_backend: str = "builtin"
     # 公开 demo：只读配置 + 限流（0 表示不限制）
     demo_mode: bool = False
     demo_chat_per_hour: int = 20
@@ -117,6 +124,7 @@ class Settings:
             llm_model=_env("DIARAG_LLM_MODEL", _env("LLM_MODEL_ID", "deepseek-chat")).strip(),
             llm_timeout_sec=_env_float("DIARAG_LLM_TIMEOUT_SEC", 90.0),
             llm_max_tokens=_env_int("DIARAG_LLM_MAX_TOKENS", 1200),
+            chat_backend=_chat_backend(),
             demo_mode=_env("DIARAG_DEMO_MODE", "0").strip().lower() in {"1", "true", "yes", "on"},
             demo_chat_per_hour=_env_int("DIARAG_DEMO_CHAT_PER_HOUR", 20),
             demo_import_per_hour=_env_int("DIARAG_DEMO_IMPORT_PER_HOUR", 3),

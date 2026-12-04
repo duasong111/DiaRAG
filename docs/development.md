@@ -21,6 +21,8 @@ python -m venv .venv
 pip install -e ".[dev]"
 # 可选：本地嵌入模型（推荐）
 pip install -e ".[fastembed]"
+# 可选：LangChain 适配层（跑完整测试时也建议安装）
+pip install -e ".[langchain]"
 ```
 
 启动：

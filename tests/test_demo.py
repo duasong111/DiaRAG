@@ -66,7 +66,7 @@ def test_demo_allows_user_supplied_key(settings, fake_llm, monkeypatch):
     )
     with TestClient(app) as client:
         app.state.chat.llm = fake_llm
-        monkeypatch.setattr(api_main, "build_chat_llm", lambda config: fake_llm)
+        monkeypatch.setattr(api_main, "build_chat_llm", lambda config, **kwargs: fake_llm)
 
         res = client.post(
             "/api/chat",

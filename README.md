@@ -3,11 +3,12 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](#项目状态)
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
+[![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-yellow)](docs/deploy.md)
+[![UI Preview](https://img.shields.io/badge/UI%20Preview-%E2%9C%A8%20Static%20Demo-blue)](https://duasong-diarag-static.static.hf.space/)
 
 个人 AI 对话记忆库：导入 ChatGPT / Grok 聊天记录，做切片、嵌入、混合检索，并提供长短期记忆。通过 MCP 让 AI 在回答重复问题前先查历史，命中就直接复用，减少重复推理和 token 消耗。
 
-> [English summary](README.en.md) · [完整文档](docs/README.md) · [使用指南](docs/user-guide.md)
+> [在线界面预览](https://duasong-diarag-static.static.hf.space/)（静态页面，无后端、示例数据）· [English summary](README.en.md) · [完整文档](docs/README.md) · [使用指南](docs/user-guide.md)
 
 ## 它解决什么问题
 
@@ -31,6 +32,7 @@ AI：（先 recall）上次问答：2026-11-20
 - **答案缓存**：历史问答回填 + 语义匹配，命中直接返回，不调用 LLM
 - **多厂商 LLM**：页面切换 DeepSeek / OpenAI / Kimi / 智谱 / 通义 / 硅基流动 / OpenRouter / Groq / Ollama / LM Studio / 自定义
 - **MCP server**：7 个工具，`recall` 一次调用完成「缓存优先 + 未命中检索」
+- **可选 LangChain 后端**：`DIARAG_CHAT_BACKEND=langchain` 时用 LCEL 编排调用，检索/缓存/记忆不变
 - **零构建前端**：FastAPI + 原生 HTML / CSS / JS，两个页面（问答 / 导入）
 
 ## 快速开始
@@ -93,21 +95,30 @@ diarag mcp                         # 启动 MCP server（stdio）
 
 `diarag serve` 同时托管两个页面和静态资源。
 
-> 想部署成公网体验版？见 [部署指南](docs/deploy.md)。GitHub Pages 只能托管静态页面，Vercel 的 Serverless 文件系统也不适合 SQLite；推荐 Render / Hugging Face Spaces / VPS + Docker。
+> 想部署成公网体验版？见 [部署指南](docs/deploy.md)。GitHub Pages 只能托管静态页面，Vercel 的 Serverless 文件系统也不适合 SQLite；推荐 Hugging Face Spaces（免费、无需银行卡）。
 
 ## 部署到公网
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
+推荐 **Hugging Face Spaces**：免费、不需要银行卡。Spaces 的 Docker SDK 目前是付费功能，所以部署脚本默认生成免费的 **Gradio SDK** 版本，用它的容器直接启动 DiaRAG 的 FastAPI 服务。
 
-Render 会读取仓库里的 `render.yaml`，创建一个 Docker Web Service，**不需要你提供 LLM Key**。
+```bash
+python scripts/build_hf_space.py --repo <你的用户名>/<space名>
+cd build/hf-space
+git init -b main
+git remote add origin https://huggingface.co/spaces/<你的用户名>/<space名>
+git add .
+git commit -m "deploy: DiaRAG demo"
+git push -u origin main --force
+```
 
-- 没有 Key 也能体验：示例问题会命中答案缓存，不调用 LLM；
-- 访客想体验 AI 回答时，在页面「模型设置」填自己的 Key，Key 只保存在访客浏览器，不写入服务器；
-- 免费实例会休眠，冷启动几十秒；
-- 免费实例的磁盘是临时的，重启/重新部署会丢数据；
+在 [huggingface.co/new-space](https://huggingface.co/new-space) 新建 **Gradio / Blank** Space 后执行上面的推送，构建完成即可访问 `https://<用户名>-<space名>.hf.space`。
+
+- 服务器**不需要** LLM Key：示例问题会命中答案缓存；
+- 访客想体验 AI 回答时，在页面「模型设置」填自己的 Key，Key 只保存在访客浏览器；
+- 免费 Space 48 小时无人访问会休眠，访问时自动唤醒；
+- 磁盘是临时的，重启/重建后数据重置，并自动重新灌示例数据；
 - 默认开启体验版限流：每 IP 每小时 20 次问答 / 3 次导入，全局每天 300 次问答；
-- 首次启动会自动导入示例数据（见 `docker-entrypoint.sh`）；
-- 详细步骤、免费层限制和每日重置方案见 [部署指南](docs/deploy.md)。
+- 详细步骤、免费层限制和每日重置方案见 [部署指南](docs/deploy.md)；也保留了 [Render 方案](docs/deploy.md#备选render)。
 
 ## MCP 接入
 
@@ -151,7 +162,7 @@ Trae、Claude Desktop、Cursor、DeepSeek Harness 的配置，以及「为什么
 | [配置说明](docs/configuration.md) | 环境变量、厂商预设、优先级、嵌入模型、上传限制 |
 | [MCP 参考](docs/mcp.md) | 工具协议、客户端配置、写回策略、排查 |
 | [HTTP API](docs/api.md) | 路由、参数、响应、错误码 |
-| [部署指南](docs/deploy.md) | 部署到 Render / Docker 公网演示、免费层限制、GitHub 链接 |
+| [部署指南](docs/deploy.md) | 部署到 Hugging Face Spaces / Render / Docker 公网演示、免费层限制 |
 | [开发指南](docs/development.md) | 本地开发、测试、目录结构、扩展导入器、发布清单 |
 
 ## 架构一览
@@ -196,7 +207,8 @@ src/diarag/          # Python 包
   llm.py             # OpenAI 兼容客户端
   llm_config.py      # 厂商预设 + 本机配置
 index/               # 零构建前端
-scripts/             # 示例生成 / MCP 冒烟测试
+scripts/             # 示例生成 / MCP 冒烟测试 / Space 打包
+deploy/huggingface/  # Hugging Face Spaces 部署文件
 tests/               # pytest
 docs/                # 文档
 ```

@@ -3,11 +3,12 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](#status)
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/duasong111/DiaRAG)
+[![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-yellow)](docs/deploy.md)
+[![UI Preview](https://img.shields.io/badge/UI%20Preview-%E2%9C%A8%20Static%20Demo-blue)](https://duasong-diarag-static.static.hf.space/)
 
 A local-first personal AI conversation memory. Import your ChatGPT / Grok exports, chunk and embed them, retrieve with hybrid search, and expose the knowledge base over MCP so your AI clients can reuse past answers instead of re-reasoning from scratch.
 
-> Full documentation is currently in Chinese: [docs/README.md](docs/README.md). This file is a short English overview.
+> [Online UI preview](https://duasong-diarag-static.static.hf.space/) (static pages, no backend, sample data). Full documentation is currently in Chinese: [docs/README.md](docs/README.md). This file is a short English overview.
 
 ## Why
 
@@ -86,7 +87,7 @@ Tools: `recall`, `get_conversation`, `save_qa`, `save_turn`, `feedback`, `import
 
 `0.1.0` alpha. Core flows work, but the schema, API and configuration may change. Intended for local personal use; there is no authentication, so do not expose the server to the public internet.
 
-For a hosted demo, use the Render deploy button above or see [docs/deploy.md](docs/deploy.md) (Chinese). GitHub Pages cannot host the Python backend; Vercel's serverless filesystem is not suitable for SQLite.
+For a hosted demo, deploy to Hugging Face Spaces (free, no credit card). The Spaces Docker SDK is a paid feature, so the build script generates a free Gradio-SDK package that starts DiaRAG's FastAPI app directly: `python scripts/build_hf_space.py --repo <user>/<space>` and follow [docs/deploy.md](docs/deploy.md) (Chinese). Visitors bring their own LLM key, stored only in their browser; cached answers need no key. GitHub Pages cannot host the Python backend; Vercel's serverless filesystem is not suitable for SQLite. A Render blueprint is kept as an alternative.
 
 ## Privacy
 

@@ -244,7 +244,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.llm_config_store = LLMConfigStore(
             settings.data_dir / "llm_config.json", fallback=env_config
         )
-        app.state.llm = build_chat_llm(app.state.llm_config_store.load())
+        app.state.llm = build_chat_llm(
+            app.state.llm_config_store.load(), backend=settings.chat_backend
+        )
         app.state.cache = AnswerCache(app.state.db, app.state.embedder, user_id=settings.user_id)
         app.state.chat = RAGChat(
             app.state.retriever,
@@ -422,7 +424,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             saved = store.save(config)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        llm = build_chat_llm(saved)
+        llm = build_chat_llm(saved, backend=state.settings.chat_backend)
         state.llm = llm
         state.chat.llm = llm
         return store.public(saved)
@@ -467,7 +469,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 validate_config(config)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            llm = build_chat_llm(config)
+            llm = build_chat_llm(config, backend=state.settings.chat_backend)
         try:
             return state.chat.answer(
                 payload.question,

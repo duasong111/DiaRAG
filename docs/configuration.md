@@ -82,6 +82,7 @@ LLM_MODEL_ID="deepseek-chat"
 | `DIARAG_HOST` / `DIARAG_PORT` | `127.0.0.1` / `8000` | Web 服务地址 |
 | `DIARAG_LLM_TIMEOUT_SEC` | `90` | LLM 请求超时 |
 | `DIARAG_LLM_MAX_TOKENS` | `1200` | 单次回答最大 token |
+| `DIARAG_CHAT_BACKEND` | `builtin` | 问答后端：`builtin` 或 `langchain` |
 | `DIARAG_DEMO_MODE` | `0` | 公开 demo 模式：不保存模型配置 + 限流 |
 | `DIARAG_DEMO_CHAT_PER_HOUR` | `20` | demo 每 IP 每小时问答数；`0` 不限制 |
 | `DIARAG_DEMO_IMPORT_PER_HOUR` | `3` | demo 每 IP 每小时导入数；`0` 不限制 |
@@ -92,6 +93,28 @@ LLM_MODEL_ID="deepseek-chat"
 | `DIARAG_LLM_API_KEY` | 无 | 优先级高于 `LLM_API_KEY` |
 | `DIARAG_LLM_BASE_URL` | 无 | 优先级高于 `LLM_BASE_URL` |
 | `DIARAG_LLM_MODEL` | 无 | 优先级高于 `LLM_MODEL_ID` |
+
+## LangChain 适配层
+
+默认 `DIARAG_CHAT_BACKEND=builtin`，使用内置实现。设为 `langchain` 后会：
+
+- 通过 `langchain-openai` 的 `ChatOpenAI` 调用模型，消息内容与内置实现完全一致；
+- 提供 `DiaragEmbeddings` / `DiaragRetriever` 适配器，包装现有 Embedder 和混合检索；
+- 检索、答案缓存、长短期记忆、SQLite 结构、MCP 和 HTTP API 都保持不变。
+
+先安装可选依赖：
+
+```bash
+pip install -e ".[langchain]"
+```
+
+然后设置：
+
+```bash
+DIARAG_CHAT_BACKEND=langchain
+```
+
+如果选了 `langchain` 但没有安装依赖，启动时会报 `ImportError`；切回 `builtin` 或补装依赖即可。适配层默认不启用，现有部署和测试行为不受影响。
 
 ### 修改后何时生效
 

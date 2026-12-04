@@ -49,6 +49,7 @@ dependencies = [
 [project.optional-dependencies]
 fastembed = ["fastembed>=0.4"]
 sentence-transformers = ["sentence-transformers>=2.7"]
+langchain = ["langchain-core>=0.3", "langchain-openai>=0.2"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]

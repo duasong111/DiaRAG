@@ -188,6 +188,8 @@ recency = exp(-days_since_access / (30 × strength))
 7. 把本轮用户消息和助手回答写入短期记忆；
 8. 如果回答有检索来源且可缓存，以 `candidate` 写入答案缓存。
 
+> 第 6 步默认由 `llm.py` 的 OpenAI 兼容客户端完成；设置 `DIARAG_CHAT_BACKEND=langchain` 后改由 `langchain_backend.py` 用 LCEL（`ChatOpenAI`）完成，消息内容与默认实现一致，其余步骤不变。
+
 > 注意：第 8 步只写答案缓存，不自动写 `chunks`。要让新问答进入可检索知识库，需要调用 MCP 的 `save_qa`（或重新导入）。
 
 ## MCP 层

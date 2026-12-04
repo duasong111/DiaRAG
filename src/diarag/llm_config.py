@@ -289,7 +289,11 @@ def merge_config(
     )
 
 
-def build_chat_llm(config: LLMConfig) -> ChatLLM:
+def build_chat_llm(config: LLMConfig, *, backend: str = "builtin") -> ChatLLM:
+    if backend == "langchain":
+        from .langchain_backend import LangChainChatLLM
+
+        return LangChainChatLLM(config)  # type: ignore[return-value]
     return ChatLLM(
         api_key=config.api_key,
         base_url=config.base_url,
