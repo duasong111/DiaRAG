@@ -36,6 +36,30 @@ AI：（先 recall）上次问答：2026-11-20
 - **可选 LangChain 后端**：`DIARAG_CHAT_BACKEND=langchain` 时用 LCEL 编排调用，检索/缓存/记忆不变
 - **零构建前端**：FastAPI + 原生 HTML / CSS / JS，两个页面（问答 / 导入）
 
+## 数据从哪来
+
+DiaRAG 不连接、也不会抓取你的任何平台账号，数据来自你自己从各产品**导出**的聊天记录。导出通常要排队几分钟到几小时（平台处理完会发邮件），所以建议先提交导出申请，再安装 DiaRAG。
+
+### ChatGPT
+
+1. 登录 [chatgpt.com](https://chatgpt.com)。
+2. 左下角头像 → **设置（Settings）** → **数据控制（Data controls）**。
+3. 点击 **导出数据（Export data）** 并确认。
+4. 等邮件。收到后从邮件里的链接下载 `.zip`，**不要解压**，DiaRAG 直接读取压缩包。
+
+压缩包里是 `conversations.json`（旧版），或 `conversations-000.json`、`conversations-001.json`…（新版分片），两种格式都会自动识别。
+
+### Grok
+
+1. 登录 [grok.com](https://grok.com)。
+2. 打开 **设置（Settings）** → **数据控制 / Data controls**。
+3. 点击 **下载我的数据 / Download my data**（有的版本叫 **Export data**），按提示确认。
+4. 等邮件或下载链接，拿到 `.zip`，**不要解压**。
+
+Grok 的导出文件可能有一两百 MB，导入时间主要花在向量化上，属正常现象。
+
+> 目前支持 ChatGPT 和 Grok 两种导出格式；Claude、Gemini 等在[路线图](#路线图)里。没有真实导出时，也可以用快速开始里的演示文件先跑通流程。更细的步骤、导入耗时参考和常见问题见 [使用指南](docs/user-guide.md)。
+
 ## 快速开始
 
 需要 Python 3.10+。
@@ -71,11 +95,14 @@ diarag serve
 导入数据：
 
 ```bash
-python scripts/make_sample_export.py   # 没有真实导出时先生成演示文件
+# 还没有真实导出文件？先生成一份演示数据
+python scripts/make_sample_export.py
 diarag import samples/sample_chatgpt_export.zip
 
-# 或者打开页面 → 顶部「导入数据」→ 上传 ChatGPT / Grok 导出的 zip
+# 有真实导出：打开页面 → 顶部「导入数据」→ 上传 ChatGPT / Grok 导出的 zip
 ```
+
+真实导出文件怎么拿，见上一节 [数据从哪来](#数据从哪来)。
 
 命令行常用：
 
@@ -123,7 +150,11 @@ git push -u origin main --force
 
 ## MCP 接入
 
-`diarag mcp` 启动 stdio MCP server，和 Web 服务共用同一个 SQLite。以 Claude Code 为例，在项目根目录新建 `.mcp.json`：
+`diarag mcp` 启动 stdio MCP server，和 Web 服务共用同一个 SQLite。接入后，AI 回答前会先调用 `recall` 查你的历史：命中就直接复用历史答案，没命中再依据检索结果回答。
+
+以 Claude Code 为例，在项目根目录新建 `.mcp.json`，把下面示例里的路径换成你自己电脑上的**绝对路径**：
+
+### Windows
 
 ```json
 {
@@ -140,7 +171,63 @@ git push -u origin main --force
 }
 ```
 
-14 个工具：
+### macOS / Linux
+
+```json
+{
+  "mcpServers": {
+    "diarag": {
+      "command": "/Users/你的用户名/DiaRAG/.venv/bin/python",
+      "args": ["-m", "diarag.cli", "mcp"],
+      "env": {
+        "DIARAG_DATA_DIR": "/Users/你的用户名/DiaRAG/data"
+      }
+    }
+  }
+}
+```
+
+几个容易踩的点：
+
+- `command` 要指向**虚拟环境里的 Python**，不是系统的 `python`；`DIARAG_DATA_DIR` 也必须是绝对路径。macOS 下不知道项目在哪，就在 DiaRAG 目录执行 `pwd`，Python 路径是 `.venv/bin/python`。
+- `DIARAG_DATA_DIR` 必须和 `diarag serve` 用的是同一个目录（源码运行默认 `data/`），否则 MCP 看到的是空库。
+- Windows 的 JSON 里反斜杠要写成 `\\`，并保留 `PYTHONIOENCODING`；macOS / Linux 不需要。
+- 保存后**完全重启客户端**，能看到 14 个工具就说明接好了。
+
+### 在 Trae 中接入（本地客户端示例）
+
+Trae 同样是本地 MCP 客户端，配置结构和上面完全一样，只是要把配置文件放到 Trae 自己的目录。先**完全退出 Trae**（避免它退出时覆盖你的修改），再编辑：
+
+| 系统 / 版本 | 配置文件 |
+|---|---|
+| Windows 国际版 | `%APPDATA%\Trae\User\mcp.json` |
+| Windows 国内版 | `%APPDATA%\Trae CN\User\mcp.json` |
+| macOS 国际版 | `~/Library/Application Support/Trae/User/mcp.json` |
+| macOS 国内版 | `~/Library/Application Support/Trae CN/User/mcp.json` |
+
+文件不存在就新建。以 macOS 国际版为例：
+
+```json
+{
+  "mcpServers": {
+    "diarag": {
+      "command": "/Users/你的用户名/DiaRAG/.venv/bin/python",
+      "args": ["-m", "diarag.cli", "mcp"],
+      "env": {
+        "DIARAG_DATA_DIR": "/Users/你的用户名/DiaRAG/data"
+      }
+    }
+  }
+}
+```
+
+Windows 用另一套路径：`command` 换成 `D:\\path\\to\\DiaRAG\\.venv\\Scripts\\python.exe`，`DIARAG_DATA_DIR` 换成 `D:\\path\\to\\DiaRAG\\data`，并保留 `"PYTHONIOENCODING": "utf-8"`。如果文件里已经有其他 MCP 服务，只把 `"diarag"` 这一项加进 `mcpServers`，不要覆盖原有内容。
+
+不想手动改文件的话，也可以走界面：Trae 设置 → **MCP / MCP Servers** → 添加 / 手动配置 / JSON，填入同样的 `command`、`args`、`env`。
+
+保存后完全重启 Trae，在 MCP 面板看到 `diarag` 已连接、能看到 14 个工具即可。Trae 没有 hooks，想让它主动「回答前 recall、答完 save_qa」，需要在 Trae 的**规则（Rules）**里加几条规则，具体写法见 [使用指南](docs/user-guide.md) 第 6 节。之后直接问一句「上次那个 FastAPI 部署是怎么配的？」，Trae 就会先查历史再回答。
+
+### 工具
 
 | 工具 | 作用 |
 |---|---|
@@ -159,7 +246,58 @@ git push -u origin main --force
 | `import_history` | 导入本机导出文件 |
 | `stats` | 统计 |
 
-Trae、Claude Desktop、Cursor、DeepSeek Harness 的配置，以及「为什么 Harness 不会自动写回」，见 [MCP 参考](docs/mcp.md)。
+`recall_memory` 等长期记忆工具由记忆引擎维护：导入完成和每轮本地问答后自动提取、去重、整合，并处理同一 `subject` 下的新旧值冲突。所有 MCP 客户端只要指向同一个 `DIARAG_DATA_DIR`，就共享同一份记忆——在 Trae 里保存的偏好，Cursor / Harness 也能检索到。
+
+### 写回知识库（`save_qa`）
+
+MCP server 是被动的：它看不到客户端的完整对话，只有模型主动调用工具时才会写入。所以「把对话存进知识库」靠的是**让模型调用 `save_qa`**，有两种方式。
+
+#### 方式一：写规则（长期、半自动）
+
+Trae 写在 **Rules**，Harness 写在 `~/.dsh/AGENTS.md`：
+
+```text
+回答技术问题前，先调用 diarag 的 recall(question)。
+
+当本轮回答包含可复用的结论、方案、命令、配置或踩坑记录时，回答完成后调用
+save_qa(question, answer) 写回知识库：
+- question 用用户的原始提问；
+- answer 用你最终给出的完整答案，不要带过程；
+- 问候、闲聊、一次性信息、密钥和 token 不要保存；
+- 同一聊天内复用第一次 save_qa 返回的 session_id。
+```
+
+#### 方式二：对话里直接说（一次性、最可靠）
+
+```text
+把这轮关于 FastAPI 部署的最终结论用 diarag 的 save_qa 写回知识库。
+问题用「FastAPI 项目怎么部署到公网」，答案用最终版，不要带中间试错过程。
+```
+
+几个要点：
+
+- `save_qa` 存的是**一组问答**（问题 + 最终答案 + 切片 + 答案缓存），不是整段聊天原文。多轮对话要么每个独立问题各调一次，要么先让 AI 总结成一组问答再存。
+- 想保留整段对话原文，用 `save_turn`；但它只写短期会话（默认只作为最近 24 小时的上下文），不参与检索，别拿它代替 `save_qa`。
+- 「对话末尾」不是自动触发点：关窗口、新开会话、空闲超时都不会补写，必须真的发出指令。
+- 写入的是 `DIARAG_DATA_DIR` 指向的本地 SQLite；只要和 `diarag serve` 用同一个目录，就和网页版共用。`save_qa` 还会在网页左侧生成一条会话记录，方便回看。
+- 规则和口头指令都依赖模型遵守。想做到一次不漏，需要监听 Harness 会话文件或走本地代理，这两种方式暂未内置，思路见 [MCP 参考](docs/mcp.md)。
+
+### 网页版对应逻辑
+
+在 DiaRAG 自己的页面里，写入是自动的，不需要说 `save_qa`：
+
+| 操作 | 写入 | 用途 |
+| --- | --- | --- |
+| 每次网页问答 | `sessions` / `session_turns` 短期会话 | 当前会话上下文、左侧会话回放；**不参与检索** |
+| 回答有检索来源时 | `answer_cache` 一条候选缓存 | 之后相似问题可直接命中 |
+| 「构建 / 更新缓存」 | 把知识库里已有的问答（导入 + `save_qa`）回填 `answer_cache` | 导入数据后点一次 |
+| 「存入长期记忆」 | 当前会话的问答对写入 `memories` | 跨会话的偏好、结论，参与记忆召回 |
+
+注意：没有检索来源的新回答不会自动进答案缓存（避免把凭空生成的答案当成历史）。真正值得复用的结论，用 MCP 的 `save_qa` 或导入文件更稳妥；存完可以在网页里搜关键词，或再问一次确认 `recall` 能命中。
+
+长期记忆除了手动「存入长期记忆」，导入完成和每轮本地问答后还会由记忆引擎自动提取；重复和冲突的条目会自动合并或标记 `superseded`，一般不需要手动整理。
+
+Claude Desktop、Cursor、DeepSeek Harness 的配置文件位置，以及更细的写回策略，见 [MCP 参考](docs/mcp.md)。
 
 ## 文档
 
