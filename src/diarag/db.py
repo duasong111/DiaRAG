@@ -116,7 +116,13 @@ CREATE TABLE IF NOT EXISTS memories (
     expires_at       TEXT,
     source_ref       TEXT,
     session_id       TEXT,
-    status           TEXT NOT NULL DEFAULT 'active'
+    status           TEXT NOT NULL DEFAULT 'active',
+    subject          TEXT,
+    value            TEXT,
+    confidence       REAL NOT NULL DEFAULT 0.5,
+    superseded_by    TEXT,
+    merged_from      TEXT,
+    updated_at       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mem_user ON memories(user_id, scope, status);
 
@@ -161,6 +167,36 @@ CREATE INDEX IF NOT EXISTS idx_cache_user_status ON answer_cache(user_id, status
 """
 
 
+# 记忆引擎新增的列：老库用 ALTER TABLE 补齐，避免要求用户重建数据库。
+_MEMORY_MIGRATIONS = {
+    "subject": "TEXT",
+    "value": "TEXT",
+    "confidence": "REAL NOT NULL DEFAULT 0.5",
+    "superseded_by": "TEXT",
+    "merged_from": "TEXT",
+    "updated_at": "TEXT",
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """向后兼容的轻量迁移：只加列/索引，不删改已有数据。"""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(memories)")}
+    for name, decl in _MEMORY_MIGRATIONS.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE memories ADD COLUMN {name} {decl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_mem_subject ON memories(user_id, subject)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_mem_source ON memories(user_id, source_ref)")
+    # 记录哪些消息已经跑过记忆提取，避免每次导入重复扫描
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS memory_seen ("
+        "  user_id    TEXT NOT NULL DEFAULT 'local', "
+        "  source_ref TEXT NOT NULL, "
+        "  created_at TEXT NOT NULL, "
+        "  PRIMARY KEY (user_id, source_ref)"
+        ")"
+    )
+
+
 class Database:
     """轻量封装：每次操作独立连接（WAL），对 FastAPI 多线程友好。"""
 
@@ -172,6 +208,7 @@ class Database:
             conn = sqlite3.connect(self.path, check_same_thread=False)
             self._configure(conn)
             conn.executescript(SCHEMA)
+            _migrate(conn)
             conn.commit()
             self._memory_conn = conn
         else:
@@ -179,6 +216,7 @@ class Database:
             p.parent.mkdir(parents=True, exist_ok=True)
             with self.connect() as conn:
                 conn.executescript(SCHEMA)
+                _migrate(conn)
 
     @staticmethod
     def _configure(conn: sqlite3.Connection) -> None:

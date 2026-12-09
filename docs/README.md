@@ -15,9 +15,9 @@ DiaRAG 是一个本地优先的个人 AI 对话记忆库：导入 ChatGPT / Grok
 
 | 文档 | 内容 |
 |---|---|
-| [架构设计](architecture.md) | 导入管线、数据表、切片、嵌入、混合检索、长短期记忆、答案缓存、问答流程 |
-| [配置说明](configuration.md) | 环境变量、页面模型设置、厂商预设、优先级、嵌入模型、上传限制 |
-| [MCP 参考](mcp.md) | 7 个 MCP 工具、`recall` 决策协议、各客户端配置、写回策略与限制 |
+| [架构设计](architecture.md) | 导入管线、数据表、切片、嵌入、混合检索、长短期记忆、记忆引擎、答案缓存、问答流程 |
+| [配置说明](configuration.md) | 环境变量、页面模型设置、厂商预设、优先级、记忆引擎、嵌入模型、上传限制 |
+| [MCP 参考](mcp.md) | 14 个 MCP 工具（含长期记忆工具集）、`recall` 决策协议、各客户端配置、写回策略与限制 |
 | [HTTP API](api.md) | FastAPI 路由、请求参数、响应示例、错误码 |
 | [部署指南](deploy.md) | 部署到 Hugging Face Spaces / Render / Docker 公网演示、免费层限制 |
 | [开发指南](development.md) | 本地开发、测试、目录结构、扩展导入器、发布检查清单 |

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -45,6 +46,15 @@ def _days_since(value: str | None, now: datetime) -> float:
 
 def _content_hash(kind: str, content: str) -> str:
     return hashlib.sha1(f"{kind}\x1f{content}".encode()).hexdigest()
+
+
+def _norm_key(value: str | None) -> str | None:
+    """subject/value 的去重键：小写、去空白和常见标点。"""
+    if value is None:
+        return None
+    text = value.strip().lower()
+    text = re.sub(r"[\s　，。；;、,.!?！？:：\"'“”‘’()（）\[\]【】]+", "", text)
+    return text or None
 
 
 class MemoryStore:
@@ -182,31 +192,58 @@ class MemoryStore:
         session_id: str | None = None,
         scope: str = "long_term",
         ttl_hours: float | None = None,
+        subject: str | None = None,
+        value: str | None = None,
+        confidence: float | None = None,
+        embedding: np.ndarray | None = None,
     ) -> tuple[str, bool]:
         content = content.strip()
         if not content:
             raise ValueError("content 不能为空")
         importance = min(1.0, max(0.0, float(importance)))
+        confidence = 0.5 if confidence is None else min(1.0, max(0.0, float(confidence)))
         content_hash = _content_hash(kind, content)
+        subject_key = _norm_key(subject)
+        value_key = _norm_key(value)
+        now = _now_iso()
 
         with self.db.connect() as conn:
+            # 已存在的内容（包括已合并/被替代的记录）直接复用，避免 reprocess 时重复插入
             existing = conn.execute(
                 "SELECT id FROM memories WHERE user_id = ? AND content_hash = ? "
-                "AND status = 'active'",
+                "ORDER BY (status = 'active') DESC, created_at DESC LIMIT 1",
                 (self.user_id, content_hash),
             ).fetchone()
-        if existing is not None:
-            with self.db.connect() as conn:
+            if existing is not None:
                 conn.execute(
                     "UPDATE memories SET importance = MAX(importance, ?), "
-                    "access_count = access_count + 1, last_accessed_at = ? WHERE id = ?",
-                    (importance, _now_iso(), existing["id"]),
+                    "access_count = access_count + 1, last_accessed_at = ?, updated_at = ? "
+                    "WHERE id = ?",
+                    (importance, now, now, existing["id"]),
                 )
-            return existing["id"], False
+                return existing["id"], False
 
-        vector = self.embedder.embed_documents([content])[0]
+            # 同一 subject 下已有记忆：值相同视为重复，值不同视为冲突（旧的被新值取代）。
+            conflicts: list[str] = []
+            if scope == "long_term" and subject_key and value_key:
+                rows = conn.execute(
+                    "SELECT id, value FROM memories WHERE user_id = ? AND scope = 'long_term' "
+                    "AND status = 'active' AND subject = ?",
+                    (self.user_id, subject_key),
+                ).fetchall()
+                for row in rows:
+                    if _norm_key(row["value"]) == value_key:
+                        conn.execute(
+                            "UPDATE memories SET importance = MAX(importance, ?), "
+                            "access_count = access_count + 1, last_accessed_at = ?, "
+                            "updated_at = ? WHERE id = ?",
+                            (importance, now, now, row["id"]),
+                        )
+                        return row["id"], False
+                conflicts = [row["id"] for row in rows]
+
+        vector = embedding if embedding is not None else self.embedder.embed_documents([content])[0]
         memory_id = secrets.token_hex(16)
-        now = _now_iso()
         expires_at = None
         if scope == "short_term":
             hours = ttl_hours if ttl_hours is not None else self.short_term_ttl_hours
@@ -217,8 +254,10 @@ class MemoryStore:
                 "INSERT INTO memories "
                 "(id, user_id, scope, kind, content, content_hash, embedding, "
                 " embedding_dim, embedding_model, importance, strength, access_count, "
-                " last_accessed_at, created_at, expires_at, source_ref, session_id, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0, ?, ?, ?, ?, ?, 'active')",
+                " last_accessed_at, created_at, expires_at, source_ref, session_id, status, "
+                " subject, value, confidence, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1.0, 0, ?, ?, ?, ?, ?, 'active', "
+                "        ?, ?, ?, ?)",
                 (
                     memory_id,
                     self.user_id,
@@ -235,8 +274,18 @@ class MemoryStore:
                     expires_at,
                     source_ref,
                     session_id,
+                    subject_key,
+                    value_key,
+                    confidence,
+                    now,
                 ),
             )
+            if conflicts:
+                conn.executemany(
+                    "UPDATE memories SET status = 'superseded', superseded_by = ?, "
+                    "updated_at = ? WHERE id = ?",
+                    [(memory_id, now, conflict_id) for conflict_id in conflicts],
+                )
         return memory_id, True
 
     def recall(
@@ -313,6 +362,220 @@ class MemoryStore:
             )
             for score, similarity, row in selected
         ]
+
+    # --------------------------------------------------- universal MCP tools
+
+    _PUBLIC_COLUMNS = (
+        "id, scope, kind, content, importance, strength, access_count, "
+        "last_accessed_at, created_at, updated_at, expires_at, source_ref, "
+        "session_id, status, subject, value, confidence, superseded_by, merged_from"
+    )
+
+    def get_memory(self, memory_id: str) -> dict | None:
+        memory_id = (memory_id or "").strip()
+        if not memory_id:
+            return None
+        with self.db.connect() as conn:
+            row = conn.execute(
+                f"SELECT {self._PUBLIC_COLUMNS} FROM memories WHERE id = ? AND user_id = ?",
+                (memory_id, self.user_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def update_memory(
+        self,
+        memory_id: str,
+        *,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        subject: str | None = None,
+        value: str | None = None,
+        confidence: float | None = None,
+    ) -> dict | None:
+        """更新一条记忆；内容或类型变化时重新计算哈希和向量。"""
+        memory_id = (memory_id or "").strip()
+        if not memory_id:
+            raise ValueError("memory_id 不能为空")
+
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT kind, content, status FROM memories WHERE id = ? AND user_id = ?",
+                (memory_id, self.user_id),
+            ).fetchone()
+            if row is None or row["status"] == "deleted":
+                return None
+
+            new_content = row["content"] if content is None else content.strip()
+            if not new_content:
+                raise ValueError("content 不能为空")
+            new_kind = row["kind"] if kind is None else (kind.strip() or "note")
+
+            assignments: list[str] = []
+            params: list[Any] = []
+            if new_content != row["content"] or new_kind != row["kind"]:
+                vector = self.embedder.embed_documents([new_content])[0]
+                assignments.extend(
+                    [
+                        "content = ?",
+                        "content_hash = ?",
+                        "embedding = ?",
+                        "embedding_dim = ?",
+                        "embedding_model = ?",
+                    ]
+                )
+                params.extend(
+                    [
+                        new_content,
+                        _content_hash(new_kind, new_content),
+                        np.asarray(vector, dtype=np.float32).tobytes(),
+                        self.embedder.dim,
+                        self.embedder.name,
+                    ]
+                )
+            if kind is not None:
+                assignments.append("kind = ?")
+                params.append(new_kind)
+            if importance is not None:
+                assignments.append("importance = ?")
+                params.append(min(1.0, max(0.0, float(importance))))
+            if subject is not None:
+                assignments.append("subject = ?")
+                params.append(_norm_key(subject))
+            if value is not None:
+                assignments.append("value = ?")
+                params.append(_norm_key(value))
+            if confidence is not None:
+                assignments.append("confidence = ?")
+                params.append(min(1.0, max(0.0, float(confidence))))
+            if not assignments:
+                return self.get_memory(memory_id)
+
+            assignments.extend(["status = 'active'", "updated_at = ?"])
+            params.extend([_now_iso(), memory_id, self.user_id])
+            conn.execute(
+                f"UPDATE memories SET {', '.join(assignments)} WHERE id = ? AND user_id = ?",
+                params,
+            )
+        return self.get_memory(memory_id)
+
+    def delete_memory(self, memory_id: str, *, hard: bool = False) -> bool:
+        """删除记忆：默认软删除（状态改成 deleted），hard=True 才物理删除。"""
+        memory_id = (memory_id or "").strip()
+        if not memory_id:
+            raise ValueError("memory_id 不能为空")
+        with self.db.connect() as conn:
+            if hard:
+                cursor = conn.execute(
+                    "DELETE FROM memories WHERE id = ? AND user_id = ?",
+                    (memory_id, self.user_id),
+                )
+            else:
+                cursor = conn.execute(
+                    "UPDATE memories SET status = 'deleted', updated_at = ? "
+                    "WHERE id = ? AND user_id = ? AND status <> 'deleted'",
+                    (_now_iso(), memory_id, self.user_id),
+                )
+        return cursor.rowcount > 0
+
+    def related_memories(self, memory_id: str, *, limit: int = 5) -> list[dict]:
+        """找和某条记忆最接近的其他记忆；没有向量时退化为同 subject。"""
+        memory_id = (memory_id or "").strip()
+        limit = max(1, min(int(limit), 20))
+        if not memory_id:
+            raise ValueError("memory_id 不能为空")
+
+        with self.db.connect() as conn:
+            source = conn.execute(
+                "SELECT id, subject, embedding, embedding_dim, embedding_model "
+                "FROM memories WHERE id = ? AND user_id = ? AND status <> 'deleted'",
+                (memory_id, self.user_id),
+            ).fetchone()
+            if source is None:
+                return []
+            rows = conn.execute(
+                f"SELECT {self._PUBLIC_COLUMNS}, embedding, embedding_dim, embedding_model "
+                "FROM memories WHERE user_id = ? AND scope = 'long_term' "
+                "  AND status = 'active' AND id <> ?",
+                (self.user_id, memory_id),
+            ).fetchall()
+
+        source_vector = (
+            np.frombuffer(source["embedding"], dtype=np.float32)
+            if source["embedding"] is not None
+            else None
+        )
+        scored: list[tuple[float, dict]] = []
+        for row in rows:
+            item = dict(row)
+            item.pop("embedding", None)
+            if (
+                source_vector is not None
+                and row["embedding"] is not None
+                and row["embedding_dim"] == source["embedding_dim"]
+                and row["embedding_model"] == source["embedding_model"]
+            ):
+                vector = np.frombuffer(row["embedding"], dtype=np.float32)
+                if vector.size == source_vector.size:
+                    scored.append((float(vector @ source_vector), item))
+                    continue
+            if source["subject"] and row["subject"] == source["subject"]:
+                scored.append((0.0, item))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [{**item, "similarity": round(similarity, 6)} for similarity, item in scored[:limit]]
+
+    def timeline(
+        self,
+        *,
+        query: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        kind: str | None = None,
+        limit: int = 20,
+        status: str = "active",
+    ) -> list[dict]:
+        """按时间范围 + 关键词检索记忆，默认从新到旧。"""
+        sql = f"SELECT {self._PUBLIC_COLUMNS} FROM memories WHERE user_id = ? AND status = ?"
+        params: list[Any] = [self.user_id, status]
+        if since:
+            sql += " AND created_at >= ?"
+            params.append(since.strip())
+        if until:
+            end = until.strip()
+            if len(end) == 10:
+                end += "T23:59:59"
+            sql += " AND created_at <= ?"
+            params.append(end)
+        if kind:
+            sql += " AND kind = ?"
+            params.append(kind.strip())
+        if query and query.strip():
+            pattern = f"%{query.strip()}%"
+            sql += " AND (content LIKE ? OR subject LIKE ? OR value LIKE ?)"
+            params.extend([pattern, pattern, pattern])
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 100)))
+        with self.db.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def supersede_memory(self, old_id: str, new_id: str) -> bool:
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE memories SET status = 'superseded', superseded_by = ?, updated_at = ? "
+                "WHERE id = ? AND user_id = ?",
+                (new_id, _now_iso(), old_id, self.user_id),
+            )
+        return cursor.rowcount > 0
+
+    def reject_memory(self, memory_id: str) -> bool:
+        with self.db.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE memories SET status = 'rejected', updated_at = ? "
+                "WHERE id = ? AND user_id = ? AND status <> 'deleted'",
+                (_now_iso(), memory_id, self.user_id),
+            )
+        return cursor.rowcount > 0
 
     def reinforce(self, memory_id: str) -> bool:
         with self.db.connect() as conn:
@@ -418,7 +681,8 @@ class MemoryStore:
     ) -> list[dict]:
         sql = (
             "SELECT id, scope, kind, content, importance, strength, access_count, "
-            "       last_accessed_at, created_at, source_ref, status "
+            "       last_accessed_at, created_at, source_ref, status, subject, value, "
+            "       confidence, superseded_by, merged_from "
             "FROM memories WHERE user_id = ? AND status = ?"
         )
         params: list[Any] = [self.user_id, status]

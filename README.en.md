@@ -20,9 +20,10 @@ Useful answers get lost between chats and clients: debugging notes, commands, ar
 - Keep only the active conversation branch, skipping regenerated/discarded answers.
 - Hybrid retrieval: embeddings + SQLite FTS5 (trigram) fused with RRF.
 - Short-term session memory and long-term memory with importance, strength and decay.
+- Automatic memory engine: extracts facts, preferences and decisions after import, then deduplicates, consolidates and resolves conflicting values.
 - Answer cache: exact and semantic hits return historical answers without calling an LLM.
 - Any OpenAI-compatible LLM provider, configurable from the web UI (DeepSeek, OpenAI, Kimi, Zhipu, Qwen, SiliconFlow, OpenRouter, Groq, Ollama, LM Studio, custom).
-- MCP stdio server with 7 tools; `recall` does cache-first lookup and server-side retrieval in one call.
+- MCP stdio server with 14 tools; `recall` does cache-first lookup and server-side retrieval in one call, plus long-term memory tools (`save_memory`, `update_memory`, `delete_memory`, `search_timeline`, `memory_feedback`, ...).
 - Zero-build frontend: FastAPI + plain HTML/CSS/JS.
 
 ## Quick start
@@ -81,7 +82,7 @@ Add `diarag` to your client's MCP config. Example for Claude Code (`.mcp.json`):
 }
 ```
 
-Tools: `recall`, `get_conversation`, `save_qa`, `save_turn`, `feedback`, `import_history`, `stats`. See [docs/mcp.md](docs/mcp.md) (Chinese) for Trae, Claude Desktop, Cursor and DeepSeek Harness.
+Tools (14): `recall`, `get_conversation`, `save_qa`, `save_turn`, `feedback`, `import_history`, `stats`, plus the long-term memory set `recall_memory`, `save_memory`, `update_memory`, `delete_memory`, `search_timeline`, `get_related_memories`, `memory_feedback`. See [docs/mcp.md](docs/mcp.md) (Chinese) for Trae, Claude Desktop, Cursor and DeepSeek Harness.
 
 ## Status
 

@@ -29,9 +29,10 @@ AI：（先 recall）上次问答：2026-11-20
 - **只保留激活分支**：跳过被「重新生成」丢弃的旧回答，避免污染检索
 - **混合检索**：向量检索 + SQLite FTS5（trigram，中文友好），RRF 融合
 - **长短期记忆**：短期会话窗口 + 长期记忆（重要性、强度、遗忘曲线）
+- **自动化记忆引擎**：导入后自动提取事实/偏好/决定，并做去重、整合和冲突消解
 - **答案缓存**：历史问答回填 + 语义匹配，命中直接返回，不调用 LLM
 - **多厂商 LLM**：页面切换 DeepSeek / OpenAI / Kimi / 智谱 / 通义 / 硅基流动 / OpenRouter / Groq / Ollama / LM Studio / 自定义
-- **MCP server**：7 个工具，`recall` 一次调用完成「缓存优先 + 未命中检索」
+- **MCP server**：14 个工具，`recall` 一次调用完成「缓存优先 + 未命中检索」，另有 `save_memory` / `search_timeline` / `memory_feedback` 等长期记忆工具
 - **可选 LangChain 后端**：`DIARAG_CHAT_BACKEND=langchain` 时用 LCEL 编排调用，检索/缓存/记忆不变
 - **零构建前端**：FastAPI + 原生 HTML / CSS / JS，两个页面（问答 / 导入）
 
@@ -139,7 +140,7 @@ git push -u origin main --force
 }
 ```
 
-7 个工具：
+14 个工具：
 
 | 工具 | 作用 |
 |---|---|
@@ -148,6 +149,13 @@ git push -u origin main --force
 | `save_qa` | 把一轮问答写回知识库和缓存 |
 | `save_turn` | 只写短期记忆 |
 | `feedback` | 校正缓存答案 |
+| `recall_memory` | 语义检索长期记忆 |
+| `save_memory` | 保存长期记忆（带冲突检测） |
+| `update_memory` | 修改记忆并重建向量 |
+| `delete_memory` | 删除记忆（默认软删除） |
+| `search_timeline` | 按时间范围 + 关键词查记忆 |
+| `get_related_memories` | 查看关联记忆 |
+| `memory_feedback` | 强化 / 拒绝 / 纠正记忆 |
 | `import_history` | 导入本机导出文件 |
 | `stats` | 统计 |
 
@@ -184,6 +192,7 @@ ChatGPT / Grok 导出
         │
         ├── retrieve.py          向量 + FTS → RRF
         ├── memory.py            短期 / 长期记忆
+        ├── memory_engine.py     记忆提取 / 去重 / 整合 / 冲突消解
         └── cache.py             答案缓存
         │
         ▼
@@ -203,6 +212,7 @@ src/diarag/          # Python 包
   chat.py            # RAG 编排
   cache.py           # 答案缓存
   memory.py          # 长短期记忆
+  memory_engine.py   # 记忆引擎（提取/去重/整合/冲突）
   retrieve.py        # 混合检索
   llm.py             # OpenAI 兼容客户端
   llm_config.py      # 厂商预设 + 本机配置

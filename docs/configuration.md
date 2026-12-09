@@ -83,6 +83,8 @@ LLM_MODEL_ID="deepseek-chat"
 | `DIARAG_LLM_TIMEOUT_SEC` | `90` | LLM 请求超时 |
 | `DIARAG_LLM_MAX_TOKENS` | `1200` | 单次回答最大 token |
 | `DIARAG_CHAT_BACKEND` | `builtin` | 问答后端：`builtin` 或 `langchain` |
+| `DIARAG_MEMORY_ENGINE_AUTO` | `1` | 导入后自动运行记忆提取/去重/整合 |
+| `DIARAG_MEMORY_ENGINE_LIMIT` | `200` | 单次最多扫描的用户消息数 |
 | `DIARAG_DEMO_MODE` | `0` | 公开 demo 模式：不保存模型配置 + 限流 |
 | `DIARAG_DEMO_CHAT_PER_HOUR` | `20` | demo 每 IP 每小时问答数；`0` 不限制 |
 | `DIARAG_DEMO_IMPORT_PER_HOUR` | `3` | demo 每 IP 每小时导入数；`0` 不限制 |
@@ -121,6 +123,33 @@ DIARAG_CHAT_BACKEND=langchain
 - 页面保存的 LLM 配置：立即生效。
 - `.env` 或系统环境变量：重启 `diarag serve` 后生效。
 - 嵌入模型：换模型后旧向量不能复用，需要重新导入数据或重新嵌入。
+
+## 记忆引擎
+
+导入完成后会自动运行（可以用 `DIARAG_MEMORY_ENGINE_AUTO=0` 关闭），做四件事：
+
+| 阶段 | 行为 | 写入 |
+|---|---|---|
+| 提取 | 从用户消息里识别偏好、决定、事实、约定 | 新增 `memories`，`kind` 为 `preference` / `decision` / `fact` / `note` |
+| 冲突消解 | 同一 `subject` 下出现不同 `value` 时，旧记录标记 `superseded` | `superseded_by` 指向新记录 |
+| 去重 | 相似度 ≥ 0.92 的记忆合并到一条 | 其余标记 `duplicate` |
+| 整合 | 相似度 ≥ 0.80 的相关记忆合并成一条更完整的表述 | 其余标记 `merged`，`merged_from` 记录来源 |
+
+默认只走规则，不调用 LLM、不产生费用。需要更好的提取/整合质量时，在已配置模型的前提下显式开启：
+
+```bash
+# 命令行：--llm 使用 data/llm_config.json 或环境变量里的模型
+diarag memory engine --source imported --llm
+
+# 或 HTTP
+curl -X POST http://127.0.0.1:8000/api/memories/engine/run \
+  -H "Content-Type: application/json" \
+  -d '{"source":"imported","use_llm":true}'
+```
+
+`source` 可选 `imported`（导入的历史对话）、`session`（单个会话，需带 `session_id`）、`all`。`actions` 可以只跑其中几步，例如 `["dedupe","consolidate"]`；`reprocess=true` 会忽略已处理标记、重新扫描历史消息（内容不变时不会重复写入）。LLM 调用失败会自动回退到规则提取。
+
+本地运行 `diarag serve` 时，每轮问答后还会对当前会话做一次轻量提取；公开 demo 模式不会写额外记忆。
 
 ## 嵌入模型
 

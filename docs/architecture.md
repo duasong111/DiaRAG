@@ -53,6 +53,7 @@ ChatGPT / Grok 导出 (.zip / .json)
 | `chunks_fts` | FTS5 虚表，`trigram` 分词，中文子串也能命中 |
 | `sessions` / `session_turns` | 短期记忆；按 TTL 过期 |
 | `memories` | 长期记忆；重要度、强度、遗忘曲线 |
+| `memory_seen` | 记忆引擎已处理过的消息，避免重复提取 |
 | `answer_cache` | 答案缓存；`active` / `candidate` / `stale` / `rejected` |
 | `import_jobs` | 后台导入任务状态 |
 | `meta` | 内部版本号（`chunks_version` / `cache_version`） |
@@ -140,6 +141,24 @@ recency = exp(-days_since_access / (30 × strength))
 
 > `consolidate` 目前是无 LLM 的保守版本：把会话中的问答直接写入长期记忆。后续可改成事实/偏好抽取。
 
+## 记忆引擎
+
+`memory_engine.py` 在导入和手动触发时管理长期记忆的生命周期：
+
+```text
+用户消息（messages / session_turns）
+   │  规则提取（默认）或 LLM 提取（显式开启）
+   ▼
+候选记忆 → 冲突检查 → 去重 → 整合
+```
+
+- **提取**：只扫描用户消息，跳过提问、请求和寒暄；按 `记住/决定/偏好/我…是` 等线索分类为 `note` / `decision` / `preference` / `fact`。
+- **冲突消解**：提取时尽量解析 `subject` / `value`（例如「数据库用 PostgreSQL」）。同一 `subject` 出现不同 `value` 时，旧记录改为 `superseded`，`superseded_by` 指向新记录；`resolve_conflicts()` 也会扫描历史数据。
+- **去重**：向量余弦 + 文本相似度 ≥ 0.92 时合并，保留重要度高、内容更完整的一条，其余标记 `duplicate`。
+- **整合**：相似度 ≥ 0.80 的相关记忆合并成一条更完整的表述，其余标记 `merged`，来源记在 `merged_from`。
+
+所有动作都只作用于 `memories`，不修改导入的 `qa_pairs` / `chunks`；被替代的记录保留在库里，方便追溯。默认不调用 LLM，因此公开 demo 也能运行。触发点有三个：导入完成、`diarag serve` 每轮问答（只提取当前会话）、以及手动 API / CLI。
+
 ## 答案缓存
 
 目标：同一个问题问第二次时不再重新推理、不再消耗生成 token。
@@ -194,13 +213,15 @@ recency = exp(-days_since_access / (30 × strength))
 
 ## MCP 层
 
-`mcp_server.py` 把上面这些能力封装成 7 个工具，核心是 `recall`：
+`mcp_server.py` 把上面这些能力封装成 14 个工具，核心是 `recall`：
 
 - 先查缓存；
 - `hit` / `history` 直接返回答案；
 - `weak` / `miss` 在服务端继续检索，返回 `hits`。
 
-这样客户端只需要一次调用，不必先 `cache_lookup` 再 `search`。详细协议见 [MCP 参考](mcp.md)。
+这样客户端只需要一次调用，不必先 `cache_lookup` 再 `search`。
+
+长期记忆有独立的工具集：`recall_memory` / `save_memory` / `update_memory` / `delete_memory` / `search_timeline` / `get_related_memories` / `memory_feedback`。它们直接操作 `memories` 表，写入时复用记忆引擎的冲突检测（同 `subject` 不同 `value` → 旧记录 `superseded`）；删除默认软删除，保留 `deleted` 状态以便追溯。详细协议见 [MCP 参考](mcp.md)。
 
 ## 已知限制
 

@@ -11,7 +11,9 @@ from .config import Settings
 from .db import Database
 from .embedder import get_embedder
 from .ingest.importer import Importer
+from .llm_config import LLMConfig, LLMConfigStore, build_chat_llm, infer_provider
 from .memory import MemoryStore
+from .memory_engine import MemoryEngine
 from .retrieve import Retriever
 
 
@@ -45,6 +47,10 @@ def cmd_import(args: argparse.Namespace) -> int:
     report = importer.import_many(
         args.paths, user_id=args.user or settings.user_id, source=args.source
     )
+    if settings.memory_engine_auto and report.conversations_imported:
+        engine = MemoryEngine(db, embedder, user_id=args.user or settings.user_id)
+        stats = engine.run(source="imported", limit=settings.memory_engine_limit)
+        report.memories_added = int(stats["extract"]["added"])
     _print_json(report.to_dict())
     return 0 if not report.errors else 1
 
@@ -119,6 +125,44 @@ def cmd_memory_recall(args: argparse.Namespace) -> int:
 def cmd_memory_decay(args: argparse.Namespace) -> int:
     memory = _memory(args)
     _print_json(memory.decay())
+    return 0
+
+
+def cmd_memory_engine(args: argparse.Namespace) -> int:
+    settings = Settings.from_env()
+    db = Database(settings.db_path)
+    embedder = get_embedder(settings)
+
+    llm = None
+    if args.llm:
+        env_config = LLMConfig(
+            provider=infer_provider(settings.llm_base_url),
+            base_url=settings.llm_base_url,
+            model=settings.llm_model,
+            api_key=settings.llm_api_key,
+            timeout_sec=settings.llm_timeout_sec,
+            max_tokens=settings.llm_max_tokens,
+        )
+        store = LLMConfigStore(settings.data_dir / "llm_config.json", fallback=env_config)
+        llm = build_chat_llm(store.load(), backend=settings.chat_backend)
+
+    actions = [item.strip() for item in args.actions.split(",") if item.strip()]
+    engine = MemoryEngine(
+        db,
+        embedder,
+        llm=llm,
+        user_id=args.user or settings.user_id,
+    )
+    _print_json(
+        engine.run(
+            source=args.source,
+            session_id=args.session_id,
+            use_llm=args.llm,
+            limit=args.limit,
+            actions=actions,
+            reprocess=args.reprocess,
+        )
+    )
     return 0
 
 
@@ -225,6 +269,33 @@ def build_parser() -> argparse.ArgumentParser:
     mem_decay = mem_sub.add_parser("decay", help="执行遗忘")
     mem_decay.add_argument("--user")
     mem_decay.set_defaults(func=cmd_memory_decay)
+
+    mem_engine = mem_sub.add_parser("engine", help="记忆引擎：自动提取 / 去重 / 整合 / 冲突消解")
+    mem_engine.add_argument(
+        "--source",
+        choices=("imported", "session", "all"),
+        default="imported",
+        help="imported=导入的对话；session=单个会话；all=两者",
+    )
+    mem_engine.add_argument("--session-id")
+    mem_engine.add_argument("--limit", type=int, default=200)
+    mem_engine.add_argument(
+        "--llm",
+        action="store_true",
+        help="用已配置的模型做提取/整合（失败自动回退规则）",
+    )
+    mem_engine.add_argument(
+        "--actions",
+        default="extract,conflicts,dedupe,consolidate",
+        help="逗号分隔：extract,conflicts,dedupe,consolidate",
+    )
+    mem_engine.add_argument(
+        "--reprocess",
+        action="store_true",
+        help="忽略已处理标记，重新扫描历史消息",
+    )
+    mem_engine.add_argument("--user")
+    mem_engine.set_defaults(func=cmd_memory_engine)
 
     session = sub.add_parser("session", help="短期记忆会话")
     session_sub = session.add_subparsers(dest="session_command", required=True)

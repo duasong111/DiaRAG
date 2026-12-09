@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,15 @@ INSTRUCTIONS = """DiaRAG 是用户自己的个人对话记忆库（导入的 Cha
 - save_qa(question, answer)：把一轮有价值的问答写回知识库和缓存（之后可被 recall 命中）。
 - save_turn(role, content)：只写短期会话记忆。
 - import_history(path)：导入本机上的 ChatGPT / Grok 导出文件。
+
+长期记忆工具（跨会话的偏好、决定、事实）：
+- recall_memory(question)：按语义检索长期记忆；和用户偏好/历史决定相关时先调用。
+- save_memory(content, kind, importance, subject, value)：用户说“记住”或透露稳定偏好/决定时保存。
+- update_memory(memory_id, content/kind/importance/subject/value)：修正某条记忆；内容变化会重建向量。
+- delete_memory(memory_id, hard=false)：用户要求删除时使用；默认软删除，可追溯。
+- search_timeline(query, since, until, kind)：按时间范围和关键词查看记忆时间线。
+- get_related_memories(memory_id)：查看关联记忆，判断是否重复/冲突前可用。
+- memory_feedback(memory_id, helpful, correction)：用户纠正记忆时调用；提供 correction 会新建并替代旧记忆。
 """
 
 _MAX_ANSWER_CHARS = 8000
@@ -364,6 +374,140 @@ class DiaRAGTools:
             raise ValueError(f"缓存条目不存在: {cache_id}")
         return result
 
+    # --------------------------------------------------------- memory tools
+
+    def recall_memory(self, question: str, limit: int = 5) -> dict:
+        question = (question or "").strip()
+        if not question:
+            raise ValueError("question 不能为空")
+        limit = max(1, min(int(limit), 20))
+        hits = self.memory.recall(question, top_k=limit)
+        return {
+            "query": question,
+            "count": len(hits),
+            "hits": [asdict(hit) for hit in hits],
+            "instruction": (
+                "这些是用户的长期记忆；与当前问题相关时据此回答并说明来源；不相关就不要强行使用。"
+            ),
+        }
+
+    def save_memory(
+        self,
+        content: str,
+        kind: str = "note",
+        importance: float = 0.6,
+        subject: str | None = None,
+        value: str | None = None,
+        source_ref: str | None = None,
+        confidence: float = 0.7,
+    ) -> dict:
+        content = (content or "").strip()
+        if not content:
+            raise ValueError("content 不能为空")
+        memory_id, created = self.memory.add_long_term(
+            content,
+            kind=(kind or "note").strip(),
+            importance=importance,
+            source_ref=source_ref or "mcp",
+            subject=subject,
+            value=value,
+            confidence=confidence,
+        )
+        return {
+            "memory_id": memory_id,
+            "created": created,
+            "memory": self.memory.get_memory(memory_id),
+        }
+
+    def update_memory(
+        self,
+        memory_id: str,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        subject: str | None = None,
+        value: str | None = None,
+        confidence: float | None = None,
+    ) -> dict:
+        updated = self.memory.update_memory(
+            memory_id,
+            content=content,
+            kind=kind,
+            importance=importance,
+            subject=subject,
+            value=value,
+            confidence=confidence,
+        )
+        if updated is None:
+            raise ValueError(f"记忆不存在或已删除: {memory_id}")
+        return {"memory_id": updated["id"], "memory": updated}
+
+    def delete_memory(self, memory_id: str, hard: bool = False) -> dict:
+        if not self.memory.delete_memory(memory_id, hard=hard):
+            raise ValueError(f"记忆不存在或已删除: {memory_id}")
+        return {"memory_id": memory_id, "deleted": True, "hard": bool(hard)}
+
+    def search_timeline(
+        self,
+        query: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        kind: str | None = None,
+        limit: int = 20,
+    ) -> dict:
+        memories = self.memory.timeline(
+            query=query,
+            since=since,
+            until=until,
+            kind=kind,
+            limit=limit,
+        )
+        return {"count": len(memories), "memories": memories}
+
+    def get_related_memories(self, memory_id: str, limit: int = 5) -> dict:
+        if self.memory.get_memory(memory_id) is None:
+            raise ValueError(f"记忆不存在: {memory_id}")
+        related = self.memory.related_memories(memory_id, limit=limit)
+        return {"memory_id": memory_id, "count": len(related), "related": related}
+
+    def memory_feedback(
+        self,
+        memory_id: str,
+        helpful: bool = True,
+        correction: str | None = None,
+        kind: str | None = None,
+    ) -> dict:
+        current = self.memory.get_memory(memory_id)
+        if current is None or current["status"] == "deleted":
+            raise ValueError(f"记忆不存在或已删除: {memory_id}")
+
+        correction = (correction or "").strip()
+        if correction:
+            new_id, created = self.memory.add_long_term(
+                correction,
+                kind=kind or current["kind"],
+                importance=max(0.6, float(current.get("importance") or 0.6)),
+                source_ref=f"feedback:{memory_id}",
+                confidence=max(0.7, float(current.get("confidence") or 0.5)),
+            )
+            self.memory.supersede_memory(memory_id, new_id)
+            return {
+                "memory_id": new_id,
+                "created": created,
+                "superseded": memory_id,
+                "memory": self.memory.get_memory(new_id),
+                "instruction": "旧记忆已标记为 superseded，之后请使用新的记忆内容。",
+            }
+
+        if helpful:
+            if not self.memory.reinforce(memory_id):
+                raise ValueError(f"记忆不存在: {memory_id}")
+            return {"memory_id": memory_id, "helpful": True, "status": "active"}
+
+        if not self.memory.reject_memory(memory_id):
+            raise ValueError(f"记忆不存在: {memory_id}")
+        return {"memory_id": memory_id, "helpful": False, "status": "rejected"}
+
     # -------------------------------------------------------------- import
 
     def import_history(self, path: str, source: str = "auto") -> dict:
@@ -435,6 +579,84 @@ def build_server(settings: Settings | None = None):  # noqa: ANN201
     def feedback(cache_id: str, helpful: bool) -> dict:
         """对某条缓存答案给出反馈：helpful=false 会降低它的置信度/状态。"""
         return tools.feedback(cache_id, helpful)
+
+    @server.tool()
+    def recall_memory(question: str, limit: int = 5) -> dict:
+        """按语义检索长期记忆（跨会话的偏好、决定、事实），返回相似度排序的记忆列表。"""
+        return tools.recall_memory(question, limit=limit)
+
+    @server.tool()
+    def save_memory(
+        content: str,
+        kind: str = "note",
+        importance: float = 0.6,
+        subject: str | None = None,
+        value: str | None = None,
+        source_ref: str | None = None,
+        confidence: float = 0.7,
+    ) -> dict:
+        """保存一条长期记忆；subject/value 相同的不同 value 会自动把旧记忆标记为 superseded。"""
+        return tools.save_memory(
+            content,
+            kind=kind,
+            importance=importance,
+            subject=subject,
+            value=value,
+            source_ref=source_ref,
+            confidence=confidence,
+        )
+
+    @server.tool()
+    def update_memory(
+        memory_id: str,
+        content: str | None = None,
+        kind: str | None = None,
+        importance: float | None = None,
+        subject: str | None = None,
+        value: str | None = None,
+        confidence: float | None = None,
+    ) -> dict:
+        """更新指定记忆；只传需要改的字段，内容变化会重新计算哈希和向量。"""
+        return tools.update_memory(
+            memory_id,
+            content=content,
+            kind=kind,
+            importance=importance,
+            subject=subject,
+            value=value,
+            confidence=confidence,
+        )
+
+    @server.tool()
+    def delete_memory(memory_id: str, hard: bool = False) -> dict:
+        """删除记忆；默认软删除（status=deleted），hard=true 才物理删除。"""
+        return tools.delete_memory(memory_id, hard=hard)
+
+    @server.tool()
+    def search_timeline(
+        query: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        kind: str | None = None,
+        limit: int = 20,
+    ) -> dict:
+        """按时间范围（ISO 日期）+ 关键词检索记忆时间线，默认从新到旧。"""
+        return tools.search_timeline(query=query, since=since, until=until, kind=kind, limit=limit)
+
+    @server.tool()
+    def get_related_memories(memory_id: str, limit: int = 5) -> dict:
+        """获取和指定记忆最接近的其他记忆，用于判断重复、补充或冲突。"""
+        return tools.get_related_memories(memory_id, limit=limit)
+
+    @server.tool()
+    def memory_feedback(
+        memory_id: str,
+        helpful: bool = True,
+        correction: str | None = None,
+        kind: str | None = None,
+    ) -> dict:
+        """用户纠正记忆：helpful 用来强化；提供 correction 会新建一条并替代旧记忆。"""
+        return tools.memory_feedback(memory_id, helpful=helpful, correction=correction, kind=kind)
 
     @server.tool()
     def import_history(path: str, source: str = "auto") -> dict:

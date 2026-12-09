@@ -151,6 +151,7 @@ DiaRAG 的 Web 服务基于 FastAPI，默认监听 `http://127.0.0.1:8000`。交
 | GET | `/api/memories?status=active&kind=&limit=100` | 长期记忆列表 |
 | POST | `/api/memories/{id}/reinforce` | 强化记忆 |
 | POST | `/api/memories/decay` | 执行遗忘 |
+| POST | `/api/memories/engine/run` | 记忆引擎：提取 / 冲突消解 / 去重 / 整合 |
 
 添加长期记忆：
 
@@ -164,6 +165,20 @@ DiaRAG 的 Web 服务基于 FastAPI，默认监听 `http://127.0.0.1:8000`。交
   "ttl_hours": null
 }
 ```
+
+手动跑记忆引擎：
+
+```json
+{
+  "source": "imported",
+  "use_llm": false,
+  "limit": 200,
+  "actions": ["extract", "conflicts", "dedupe", "consolidate"],
+  "reprocess": false
+}
+```
+
+返回每一阶段的计数（`extract.added`、`dedupe.merged`、`consolidate.merged`、`conflicts.superseded`）和当前 active 记忆数。`source=session` 时必须带 `session_id`。
 
 ## 答案缓存
 

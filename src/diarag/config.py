@@ -88,6 +88,9 @@ class Settings:
     demo_chat_per_hour: int = 20
     demo_import_per_hour: int = 3
     demo_llm_daily_calls: int = 300
+    # 记忆引擎：导入后自动提取（规则，不调用 LLM）；LLM 只在显式请求时使用
+    memory_engine_auto: bool = True
+    memory_engine_limit: int = 200
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -129,4 +132,7 @@ class Settings:
             demo_chat_per_hour=_env_int("DIARAG_DEMO_CHAT_PER_HOUR", 20),
             demo_import_per_hour=_env_int("DIARAG_DEMO_IMPORT_PER_HOUR", 3),
             demo_llm_daily_calls=_env_int("DIARAG_DEMO_LLM_DAILY_CALLS", 300),
+            memory_engine_auto=_env("DIARAG_MEMORY_ENGINE_AUTO", "1").strip().lower()
+            in {"1", "true", "yes", "on"},
+            memory_engine_limit=_env_int("DIARAG_MEMORY_ENGINE_LIMIT", 200),
         )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
@@ -36,11 +37,14 @@ from ..llm_config import (
     validate_config,
 )
 from ..memory import MemoryStore
+from ..memory_engine import MemoryEngine
 from ..retrieve import Retriever
 
 # 源码在仓库 index/，wheel 安装在 site-packages/index
 STATIC_DIR = find_static_dir()
 ALLOWED_SUFFIXES = {".zip", ".json"}
+
+logger = logging.getLogger(__name__)
 
 
 def _now_iso() -> str:
@@ -79,6 +83,15 @@ class MemoryCreate(BaseModel):
     source_ref: str | None = None
     scope: Literal["long_term", "short_term"] = "long_term"
     ttl_hours: float | None = Field(default=None, gt=0)
+
+
+class MemoryEngineRun(BaseModel):
+    source: Literal["imported", "session", "all"] = "imported"
+    session_id: str | None = None
+    use_llm: bool = False
+    limit: int = Field(default=200, ge=1, le=2000)
+    actions: list[Literal["extract", "conflicts", "dedupe", "consolidate"]] | None = None
+    reprocess: bool = False
 
 
 class LLMOverride(BaseModel):
@@ -190,12 +203,24 @@ def _run_import_job(settings: Settings, job_id: str, path: str, user_id: str, so
                 )
 
         report = importer.import_path(path, user_id=user_id, source=source, progress=progress)
+        if settings.memory_engine_auto and report.conversations_imported:
+            try:
+                engine = MemoryEngine(db, embedder, user_id=user_id)
+                engine_stats = engine.run(
+                    source="imported",
+                    limit=settings.memory_engine_limit,
+                )
+                report.memories_added = int(engine_stats["extract"]["added"])
+            except Exception:  # noqa: BLE001 - 记忆引擎失败不应让导入任务失败
+                logger.warning("自动记忆提取失败", exc_info=True)
         message = (
             f"导入完成（{report.source or source}）："
             f"新增 {report.conversations_imported} 个会话，"
             f"跳过 {report.conversations_skipped} 个，"
             f"{report.qa_pairs} 轮问答，{report.chunks} 个片段"
         )
+        if report.memories_added:
+            message += f"，自动提取 {report.memories_added} 条记忆"
         if report.errors:
             message += f"，{len(report.errors)} 个会话失败"
         _update_job(
@@ -253,6 +278,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.memory,
             app.state.llm,
             cache=app.state.cache,
+        )
+        app.state.memory_engine = MemoryEngine(
+            app.state.db,
+            app.state.embedder,
+            app.state.memory,
+            llm=app.state.llm,
+            user_id=settings.user_id,
         )
         app.state.demo_chat_limiter = SlidingWindowLimiter(settings.demo_chat_per_hour, 3600)
         app.state.demo_import_limiter = SlidingWindowLimiter(settings.demo_import_per_hour, 3600)
@@ -471,7 +503,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             llm = build_chat_llm(config, backend=state.settings.chat_backend)
         try:
-            return state.chat.answer(
+            result = state.chat.answer(
                 payload.question,
                 session_id=payload.session_id,
                 top_k=payload.top_k,
@@ -483,6 +515,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        # 本地使用：每轮问答后自动提取一次记忆；公开 demo 不写额外记忆。
+        if state.settings.memory_engine_auto and not state.settings.demo_mode:
+            session_id = result.get("session_id")
+            if session_id:
+                try:
+                    state.memory_engine.extract(source="session", session_id=session_id, limit=10)
+                except Exception:  # noqa: BLE001 - 记忆提取失败不影响回答
+                    logger.warning("会话记忆提取失败", exc_info=True)
+        return result
 
     # -------------------------------------------------------------- cache
 
@@ -608,6 +650,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/memories/decay")
     def decay_memories(request: Request) -> dict:
         return request.app.state.memory.decay()
+
+    @app.post("/api/memories/engine/run")
+    def run_memory_engine(request: Request, payload: MemoryEngineRun) -> dict:
+        """手动触发记忆引擎：提取 → 冲突消解 → 去重 → 整合。
+
+        `use_llm=true` 时，如果服务端没有配置模型（体验版）会自动退回规则提取。
+        """
+        try:
+            return request.app.state.memory_engine.run(
+                source=payload.source,
+                session_id=payload.session_id,
+                use_llm=payload.use_llm,
+                limit=payload.limit,
+                actions=payload.actions,
+                reprocess=payload.reprocess,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # -------------------------------------------------------------- stats
 

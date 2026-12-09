@@ -88,6 +88,7 @@ src/diarag/
 ├── embedder.py        # 嵌入 provider
 ├── retrieve.py        # 混合检索
 ├── memory.py          # 长短期记忆
+├── memory_engine.py   # 记忆提取 / 去重 / 整合 / 冲突消解
 ├── cache.py           # 答案缓存
 ├── llm.py             # OpenAI 兼容 LLM 客户端
 ├── llm_config.py      # 厂商预设 + 本机 LLM 配置

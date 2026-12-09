@@ -87,6 +87,7 @@ class ImportReport:
     messages: int = 0
     qa_pairs: int = 0
     chunks: int = 0
+    memories_added: int = 0
     errors: list[str] = field(default_factory=list)
     duration_sec: float = 0.0
     finished_at: str | None = None
@@ -196,6 +197,7 @@ class Importer:
             total.messages += report.messages
             total.qa_pairs += report.qa_pairs
             total.chunks += report.chunks
+            total.memories_added += report.memories_added
             total.errors.extend(report.errors)
             if total.source is None:
                 total.source = report.source

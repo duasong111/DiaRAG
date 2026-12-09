@@ -141,7 +141,7 @@ DiaRAG 是幂等的：
 | 导入数据 | `conversations` / `messages` / `qa_pairs` / `chunks` | 上传导出文件 | 混合检索的永久语料 |
 | 答案缓存 | `answer_cache` | 构建缓存、网页新回答、MCP `save_qa` | 相同/相似问题直接返回，不调用 LLM |
 | 短期记忆 | `sessions` / `session_turns` | 每次对话自动写入 | 当前会话的最近上下文，默认 24 小时过期 |
-| 长期记忆 | `memories` | 点“存入长期记忆”或 MCP | 跨会话的偏好、结论，参与问答召回 |
+| 长期记忆 | `memories` | 点“存入长期记忆”、MCP，或记忆引擎自动提取（导入后 / 每轮问答） | 跨会话的偏好、结论，参与问答召回 |
 
 导入的数据**不是**长期记忆表里的记录，但它会参与检索，所以照样能被问答和搜索用到。
 
@@ -268,7 +268,7 @@ macOS / Linux 示例：
 
 1. 保存配置，完全退出并重新打开 Trae。
 2. 打开 MCP 面板，确认 `diarag` 已连接。
-3. 应该能看到 7 个工具：
+3. 应该能看到 14 个工具：
 
 ```text
 recall
@@ -276,6 +276,13 @@ get_conversation
 save_turn
 save_qa
 feedback
+recall_memory
+save_memory
+update_memory
+delete_memory
+search_timeline
+get_related_memories
+memory_feedback
 import_history
 stats
 ```

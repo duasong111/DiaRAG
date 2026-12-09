@@ -17,6 +17,13 @@ MCP 解决的是「AI 回答前先查你的历史」：
 | `save_qa(question, answer, session_id?, title?, client?)` | 写 | 写入切片 + 向量 + 答案缓存；之后可被 `recall` 命中 |
 | `save_turn(role, content, session_id?, client?)` | 写 | 只写短期会话记忆，不进入可检索知识库 |
 | `feedback(cache_id, helpful)` | 写 | 校正缓存条目；`helpful=false` 会降级或淘汰 |
+| `recall_memory(question, limit=5)` | 读 | 按语义检索长期记忆（偏好、决定、事实） |
+| `save_memory(content, kind, importance, subject?, value?)` | 写 | 保存一条长期记忆；同 `subject` 不同 `value` 会取代旧记录 |
+| `update_memory(memory_id, content?, kind?, importance?, subject?, value?)` | 写 | 修改记忆；内容变化会重建哈希和向量 |
+| `delete_memory(memory_id, hard=false)` | 写 | 默认软删除（`status=deleted`），`hard=true` 物理删除 |
+| `search_timeline(query?, since?, until?, kind?, limit=20)` | 读 | 按时间范围 + 关键词查看记忆时间线 |
+| `get_related_memories(memory_id, limit=5)` | 读 | 获取关联记忆，用于判断重复或冲突 |
+| `memory_feedback(memory_id, helpful, correction?)` | 写 | 强化 / 拒绝记忆；提供 `correction` 会新建并取代旧记忆 |
 | `import_history(path, source="auto")` | 写 | 导入本机上的 ChatGPT / Grok 导出文件 |
 | `stats()` | 读 | 知识库、缓存、长期记忆统计 |
 
@@ -34,6 +41,33 @@ MCP 解决的是「AI 回答前先查你的历史」：
 | `miss` | 缓存未命中 | 依据 `hits` 回答；`hits` 为空说明知识库没有相关记录 |
 
 返回里的 `instruction` 字段已经包含同样的要求；MCP server 的 `instructions` 也会在初始化时发给客户端。
+
+## 长期记忆工具
+
+`recall` 查的是「历史问答」，`recall_memory` 查的是「长期记忆」。两者互补：
+
+| 场景 | 工具 |
+|---|---|
+| 回答技术问题前找历史答案 / 片段 | `recall` |
+| 回答涉及用户偏好、长期决定、个人事实 | `recall_memory` |
+| 用户说「记住…」或明确表达稳定偏好 | `save_memory` |
+| 用户说「不对，应该是…」 | `memory_feedback(correction=...)` |
+| 用户要求删除某条记忆 | `delete_memory` |
+| 查看某段时间内的记忆 | `search_timeline` |
+| 改一条记忆的措辞 / 重要性 | `update_memory` |
+| 判断两条记忆是否重复或冲突 | `get_related_memories` |
+
+推荐给客户端加的规则：
+
+```text
+记忆规则：
+1. 回答与用户偏好、历史决定相关的问题前，调用 recall_memory 检索长期记忆。
+2. 用户明确说“记住”或透露稳定偏好/决定时，调用 save_memory。
+3. 用户纠正记忆时，调用 memory_feedback 并传 correction，不要直接覆盖。
+4. 只有用户明确要求时才调用 delete_memory。
+```
+
+记忆写入默认参与冲突检测：同一 `subject` 下出现不同 `value` 时，旧记录会被标记为 `superseded`，不会被删除，之后可以通过 `search_timeline` 或状态字段追溯。
 
 ## 客户端配置
 
@@ -117,7 +151,7 @@ Windows：%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
           PYTHONIOENCODING: 'utf-8'
 ```
 
-保存后**完全重启 Harness**，回到 Settings → Built-in plugins → MCP server manager，确认 `diarag` 是 Running 且能看到 7 个工具。
+保存后**完全重启 Harness**，回到 Settings → Built-in plugins → MCP server manager，确认 `diarag` 是 Running 且能看到 14 个工具。
 
 > YAML 里用单引号包住路径时，反斜杠是普通字符；写成正斜杠也可以。不要用双引号包 Windows 路径，除非把反斜杠写成 `\\`。
 

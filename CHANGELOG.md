@@ -7,6 +7,8 @@
 ### Added
 
 - 公网体验版：`DIARAG_DEMO_MODE` 限流、服务器不保存模型 Key、访客 Key 仅存浏览器
+- 自动化记忆引擎（`memory_engine.py`）：从用户消息提取事实/偏好/决定，自动去重、整合、冲突消解；支持 `diarag memory engine` 和 `POST /api/memories/engine/run`
+- MCP 长期记忆工具：`recall_memory` / `save_memory` / `update_memory` / `delete_memory` / `search_timeline` / `get_related_memories` / `memory_feedback`（MCP 工具总数 7 → 14）
 - 可选 LangChain 适配层：`DIARAG_CHAT_BACKEND=langchain`，检索/缓存/记忆/MCP 不变
 - Hugging Face Spaces 部署：`deploy/huggingface/` 与 `scripts/build_hf_space.py`（默认 Gradio SDK 免费方案，Docker SDK 需付费）
 - 静态界面预览：`--sdk static` 生成纯前端版（`mock-api.js` 提供示例数据），不需要后端
